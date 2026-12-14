@@ -6,6 +6,8 @@ import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.amacomputernerd.smartledger.data.LedgerDatabase
+import dev.amacomputernerd.smartledger.domain.Direction
+import dev.amacomputernerd.smartledger.domain.Split
 import dev.amacomputernerd.smartledger.ui.LedgerApp
 import dev.amacomputernerd.smartledger.ui.LedgerViewModel
 import kotlinx.coroutines.flow.first
@@ -47,6 +49,55 @@ class LedgerUiTest {
         compose.onNodeWithText("Appearance").assertIsDisplayed()
         add.performClick()
         compose.onNodeWithText("New transaction").assertIsDisplayed()
+    }
+
+    @Test
+    fun editPreservesPaidRemainderAndDeleteRequiresConfirmation() {
+        val ledger = database.ledger()
+        val original = runBlocking {
+            val alex = ledger.addPerson("Alex")
+            val sam = ledger.addPerson("Sam")
+            val id = ledger.saveExpense("Dinner", 1001, Direction.INCOMING, Split.Equal(listOf(sam, alex)))
+            ledger.setPaid(id, sam, true)
+            ledger.archivePerson(sam)
+            ledger.details(id).first()!!
+        }
+        val model = LedgerViewModel(database)
+        compose.setContent { LedgerApp(model) }
+        compose.onNodeWithText("Transactions").performClick()
+        awaitText("Dinner")
+        compose.onNodeWithText("1 of 2 paid").assertIsDisplayed()
+        compose.onNodeWithText("Dinner").performClick()
+        compose.onNodeWithText("Transaction details").assertIsDisplayed()
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithText("Edit transaction").assertIsDisplayed()
+        compose.onNodeWithText("Transactions").assertDoesNotExist()
+        compose.onNodeWithText("Description").performTextReplacement("Discard this")
+        compose.onNodeWithContentDescription("Back").performClick()
+        awaitText("Transaction details")
+        compose.onNodeWithText("Dinner").assertIsDisplayed()
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithText("Paid · $5.01").assertExists()
+        compose.onNodeWithText("I owe them").assertIsNotEnabled()
+        compose.onNodeWithText("Description").performTextReplacement("Lunch")
+        compose.onNodeWithText("Amount").performTextReplacement("12.01")
+        compose.onNodeWithText("Save changes").assertIsNotEnabled()
+        compose.onNodeWithText("Custom").performScrollTo().performClick()
+        compose.onNodeWithText("Share for Alex").performScrollTo().performTextReplacement("7.00")
+        compose.onNodeWithText("Save changes").assertIsDisplayed().performClick()
+        awaitText("Outstanding: $7.00")
+        val updated = runBlocking { ledger.history().first().single() }
+        assertEquals(original.expense.id, updated.expense.id)
+        assertEquals("Lunch", updated.expense.description)
+        assertEquals(original.shares.single { it.paidAt != null }, updated.shares.single { it.paidAt != null })
+        compose.onNodeWithText("Delete transaction").performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Outstanding: $7.00").assertExists()
+        compose.onNodeWithText("Delete transaction").performScrollTo().performClick()
+        compose.onNodeWithText("Delete transaction?").assertExists()
+        compose.onNodeWithText("Delete").performClick()
+        awaitText("Tap + to record your first transaction.")
+        assertEquals(0L, runBlocking { ledger.overview().first().netCents })
     }
 
     @Test
@@ -92,12 +143,14 @@ class LedgerUiTest {
         awaitText("-$12.05")
         compose.onNodeWithText("Transactions").performClick()
         awaitText("Lunch")
+        compose.onNodeWithText("Unpaid").assertIsDisplayed()
         compose.onNodeWithText("Lunch").performClick()
         compose.onNodeWithText("Mark as paid").performClick()
         awaitText("Outstanding: $0.00")
-        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Home").performClick()
         awaitText("Paid")
+        compose.onNodeWithText("Paid").assertIsDisplayed()
         compose.onAllNodesWithText("$0.00").assertCountEquals(3)
     }
 }

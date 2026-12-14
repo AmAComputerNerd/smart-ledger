@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
@@ -58,7 +59,8 @@ fun LedgerApp(model: LedgerViewModel) {
         val active = balances.filterNot { it.person.isArchived }
         val screens = rememberSaveableStateHolder()
         if (model.editing) {
-            ExpenseEditor(model, active)
+            val participants = model.original?.shares.orEmpty().map { it.personId }.toSet()
+            ExpenseEditor(model, balances.filter { !it.person.isArchived || it.person.id in participants })
         } else {
             screens.SaveableStateProvider("dashboard") { Dashboard(model, balances, active) }
         }
@@ -97,6 +99,11 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var selected by rememberSaveable { mutableStateOf<Long?>(null) }
     val lists = Tab.entries.map { rememberLazyListState() }
+    val entry = history.find { it.expense.id == selected }
+    if (entry != null) {
+        TransactionDetails(entry, names, model) { selected = null }
+        return
+    }
     BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
 
     Scaffold(
@@ -105,7 +112,7 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
                 Tab.entries.forEach { page ->
                     if (page == Tab.PEOPLE) {
                         FloatingActionButton(
-                            onClick = { model.editing = true },
+                            onClick = { model.openEditor() },
                             containerColor = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.align(Alignment.CenterVertically)
                         ) { Icon(Icons.Default.Add, "New transaction") }
@@ -153,6 +160,12 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
                         supportingContent = { Text("Follows system theme") }
                     )
                 }
+                item {
+                    ListItem(
+                        headlineContent = { Text("Currency") },
+                        supportingContent = { Text("Australian dollar (AUD)") }
+                    )
+                }
             } else if (tab == Tab.PEOPLE) {
                 if (active.isEmpty()) item { Text("Add someone to start tracking expenses.") }
                 items(active) { row ->
@@ -189,10 +202,16 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
                                 headlineContent = { Text(entry.expense.description) },
                                 supportingContent = {
                                     Text(entry.shares.joinToString { names[it.personId] ?: "..." })
-                                    val paid = entry.shares.count { it.paidAt != null }
-                                    Text(if (paid == entry.shares.size) "Paid" else "$paid of ${entry.shares.size} paid")
                                 },
-                                trailingContent = { Balance(entry.signedAmount) }
+                                trailingContent = {
+                                    Column(
+                                        horizontalAlignment = Alignment.End,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Balance(entry.signedAmount)
+                                        PaymentBadge(entry)
+                                    }
+                                }
                             )
                         }
                     }
@@ -200,13 +219,25 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
             }
         }
     }
-    history.find { it.expense.id == selected }?.let { entry ->
-        TransactionDetails(entry, names, model) { selected = null }
-    }
 }
 
 private val ExpenseDetails.signedAmount: Long
     get() = if (expense.direction == Direction.INCOMING) expense.amountCents else -expense.amountCents
+
+@Composable
+private fun PaymentBadge(entry: ExpenseDetails) {
+    val colors = MaterialTheme.colorScheme
+    val total = entry.shares.size
+    val (label, tint) = when (val paid = entry.shares.count { it.paidAt != null }) {
+        0 -> "Unpaid" to colors.onSurfaceVariant
+        total -> "Paid" to colors.secondary
+        else -> "$paid of $total paid" to colors.primary
+    }
+    Surface(shape = CircleShape, color = tint.copy(alpha = 0.1f), contentColor = tint) {
+        Text(label, Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelMedium)
+    }
+}
 
 @Composable
 private fun Heading(title: String) {
@@ -274,14 +305,44 @@ private fun PersonRow(row: PersonBalance, action: @Composable () -> Unit = {}) {
 private fun TransactionDetails(
     entry: ExpenseDetails, names: Map<Long, String>, model: LedgerViewModel, dismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(entry.expense.description) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+    var confirmingDelete by rememberSaveable(entry.expense.id) { mutableStateOf(false) }
+    BackHandler(onBack = dismiss)
+    if (confirmingDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmingDelete = false },
+            title = { Text("Delete transaction?") },
+            text = {
+                Text("Permanently delete \"${entry.expense.description}\" (${money(entry.expense.amountCents)}) " +
+                    "and all its shares, including payment history? This cannot be undone.")
+            },
+            dismissButton = { TextButton({ confirmingDelete = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmingDelete = false
+                        model.delete(entry.expense.id)
+                    },
+                    enabled = !model.saving
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            }
+        )
+    }
+    Scaffold { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(dismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                Text("Transaction details", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                TextButton({ model.openEditor(entry) }, enabled = !model.saving) { Text("Edit") }
+            }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Text(entry.expense.description, style = MaterialTheme.typography.headlineSmall)
                 Balance(entry.signedAmount, large = true)
                 Text(if (entry.expense.direction == Direction.INCOMING) "They owe me" else "I owe them")
                 Text("Outstanding: ${money(entry.outstandingCents)}")
+                Heading("Participants")
                 entry.shares.forEach { share ->
                     HorizontalDivider(Modifier.padding(vertical = 12.dp))
                     Text("${names[share.personId]} · ${money(share.amountCents)}")
@@ -290,8 +351,11 @@ private fun TransactionDetails(
                         enabled = !model.saving
                     ) { Text(if (share.paidAt == null) "Mark as paid" else "Paid · Undo") }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                TextButton({ confirmingDelete = true }, enabled = !model.saving) {
+                    Text("Delete transaction", color = MaterialTheme.colorScheme.error)
+                }
             }
-        },
-        confirmButton = { TextButton(dismiss) { Text("Done") } }
-    )
+        }
+    }
 }

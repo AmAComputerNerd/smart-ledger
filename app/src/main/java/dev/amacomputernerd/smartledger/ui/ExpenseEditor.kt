@@ -19,15 +19,24 @@ import androidx.compose.ui.unit.dp
 import dev.amacomputernerd.smartledger.data.PersonBalance
 import dev.amacomputernerd.smartledger.domain.Direction
 import dev.amacomputernerd.smartledger.domain.Split
+import dev.amacomputernerd.smartledger.domain.SplitType
 
 @Composable
 fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
-    var direction by rememberSaveable { mutableStateOf(Direction.INCOMING) }
-    var amount by rememberSaveable { mutableStateOf("") }
-    var description by rememberSaveable { mutableStateOf("") }
-    var selected by rememberSaveable { mutableStateOf(listOf<Long>()) }
-    var custom by rememberSaveable { mutableStateOf(false) }
-    var amounts by rememberSaveable { mutableStateOf(mapOf<Long, String>()) }
+    val expense = model.original?.expense
+    val shares = model.original?.shares.orEmpty()
+    val paid = shares.filter { it.paidAt != null }.associate { it.personId to it.amountCents }
+    var direction by rememberSaveable { mutableStateOf(expense?.direction ?: Direction.INCOMING) }
+    var amount by rememberSaveable { mutableStateOf(expense?.amountCents?.let(::editableAmount).orEmpty()) }
+    var description by rememberSaveable { mutableStateOf(expense?.description.orEmpty()) }
+    var selected by rememberSaveable {
+        // Room does not store selection order. Give remainder cents to their original recipients.
+        mutableStateOf(shares.sortedByDescending { it.amountCents }.map { it.personId })
+    }
+    var custom by rememberSaveable { mutableStateOf(expense?.splitType == SplitType.CUSTOM) }
+    var amounts by rememberSaveable {
+        mutableStateOf(shares.associate { it.personId to editableAmount(it.amountCents) })
+    }
     val total = amount.toCents()
     val useCustom = custom && selected.size > 1
     val split = if (useCustom) {
@@ -42,24 +51,48 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
             null
         }
     }
-    val back = { if (!model.saving) model.editing = false }
+    val changesPaidShare = allocation != null && paid.any { (id, cents) -> allocation[id] != cents }
+    val back = { if (!model.saving) model.closeEditor() }
     BackHandler(onBack = back)
-    Scaffold { padding ->
+    val save: @Composable () -> Unit = {
+        Button(
+            onClick = { model.save(description, requireNotNull(total), direction, split) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            enabled = !model.saving && description.isNotBlank() && allocation != null && !changesPaidShare
+        ) { Text(if (expense == null) "Save transaction" else "Save changes") }
+    }
+    Scaffold(
+        modifier = Modifier.imePadding(),
+        topBar = {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                Text(if (expense == null) "New transaction" else "Edit transaction",
+                    style = MaterialTheme.typography.titleLarge)
+            }
+        },
+        bottomBar = {
+            if (expense != null) {
+                Box(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    save()
+                }
+            }
+        }
+    ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
                 .verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                Text("New transaction", style = MaterialTheme.typography.headlineSmall)
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FilterChip(direction == Direction.INCOMING, { direction = Direction.INCOMING },
-                    label = { Text("They owe me") })
+                    label = { Text("They owe me") }, enabled = paid.isEmpty())
                 FilterChip(direction == Direction.OUTGOING, { direction = Direction.OUTGOING },
-                    label = { Text("I owe them") })
+                    label = { Text("I owe them") }, enabled = paid.isEmpty())
             }
+            if (paid.isNotEmpty()) Text("Undo payments in transaction details to change direction or paid shares.")
             AmountField("Amount", amount) { amount = it }
             OutlinedTextField(
                 description, { description = it }, Modifier.fillMaxWidth(),
@@ -81,16 +114,17 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
                 val id = person.id
                 val checked = id in selected
                 Row(
-                    Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
+                    Modifier.fillMaxWidth().toggleable(checked, enabled = id !in paid, role = Role.Checkbox) {
                         selected = if (it) selected + id else selected - id
                     }.heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Checkbox(checked, onCheckedChange = null)
+                    Checkbox(checked, onCheckedChange = null, enabled = id !in paid)
                     Text(person.name, Modifier.weight(1f).padding(start = 12.dp))
-                    if (!useCustom) allocation?.get(id)?.let { Text(money(it)) }
+                    if (id in paid) Text("Paid · ${money(paid.getValue(id))}")
+                    else if (!useCustom) allocation?.get(id)?.let { Text(money(it)) }
                 }
-                if (checked && useCustom) {
+                if (checked && useCustom && id !in paid) {
                     AmountField("Share for ${person.name}", amounts[id].orEmpty()) {
                         amounts = amounts + (id to it)
                     }
@@ -103,11 +137,11 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
                     color = MaterialTheme.colorScheme.error
                 )
             }
-            Button(
-                onClick = { model.save(description, requireNotNull(total), direction, split) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                enabled = !model.saving && description.isNotBlank() && allocation != null
-            ) { Text("Save transaction") }
+            if (changesPaidShare) {
+                Text("This split changes a paid share. Keep paid amounts unchanged or undo payment first.",
+                    color = MaterialTheme.colorScheme.error)
+            }
+            if (expense == null) save()
         }
     }
 }
@@ -117,7 +151,7 @@ private fun AmountField(label: String, value: String, change: (String) -> Unit) 
     val invalid = value.isNotEmpty() && value.toCents() == null
     OutlinedTextField(
         value, change, Modifier.fillMaxWidth(),
-        label = { Text(label) }, prefix = { Text("$") },
+        label = { Text(label) }, prefix = { Text("AUD $") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true, isError = invalid,
         supportingText = if (invalid) {

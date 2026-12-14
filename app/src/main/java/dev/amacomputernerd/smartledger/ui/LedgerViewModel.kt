@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.amacomputernerd.smartledger.data.ExpenseDetails
 import dev.amacomputernerd.smartledger.data.LedgerDatabase
 import dev.amacomputernerd.smartledger.domain.Direction
 import dev.amacomputernerd.smartledger.domain.Split
@@ -18,6 +19,9 @@ class LedgerViewModel(private val database: LedgerDatabase) : ViewModel() {
     val history = dao.history()
 
     var editing by mutableStateOf(false)
+        private set
+    var original by mutableStateOf<ExpenseDetails?>(null)
+        private set
     var addingPerson by mutableStateOf(false)
     var saving by mutableStateOf(false)
         private set
@@ -25,6 +29,16 @@ class LedgerViewModel(private val database: LedgerDatabase) : ViewModel() {
         private set
 
     fun dismissError() { error = null }
+
+    fun openEditor(entry: ExpenseDetails? = null) {
+        original = entry
+        editing = true
+    }
+
+    fun closeEditor() {
+        editing = false
+        original = null
+    }
 
     fun addPerson(name: String) = write {
         dao.addPerson(name)
@@ -40,8 +54,13 @@ class LedgerViewModel(private val database: LedgerDatabase) : ViewModel() {
     }
 
     fun save(description: String, amount: Long, direction: Direction, split: Split) = write {
-        dao.saveExpense(description, amount, direction, split)
-        editing = false
+        val expense = original?.expense
+        dao.saveExpense(description, amount, direction, split, notes = expense?.notes, expenseId = expense?.id)
+        closeEditor()
+    }
+
+    fun delete(id: Long) = write {
+        require(dao.deleteExpense(id) == 1) { "Transaction not found." }
     }
 
     fun setPaid(expenseId: Long, personId: Long, paid: Boolean) = write {
