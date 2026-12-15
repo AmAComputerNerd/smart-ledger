@@ -5,6 +5,11 @@ app=dev.amacomputernerd.smartledger
 tools="$ANDROID_HOME/build-tools/36.0.0"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 export ANDROID_SERIAL=emulator-5582
+emulator="$ANDROID_HOME/emulator/emulator"
+if ! "$emulator" -list-avds | grep -Fx LedgerSmoke; then
+  echo "::error::LedgerSmoke is not visible to the emulator in $ANDROID_AVD_HOME."
+  exit 1
+fi
 if adb devices | grep -q "^$ANDROID_SERIAL[[:space:]]"; then
   echo "::error::Emulator port 5582 is already in use."
   exit 1
@@ -27,13 +32,20 @@ keytool -genkeypair -keystore "$work/test.p12" -storepass android -keypass andro
 "$tools/apksigner" sign --ks "$work/test.p12" --ks-pass pass:android \
   --out "$work/smoke.apk" "$1"
 
-"$ANDROID_HOME/emulator/emulator" -avd LedgerSmoke -port 5582 -no-window -no-audio \
+echo "Booting LedgerSmoke..."
+"$emulator" -avd LedgerSmoke -port 5582 -no-window -no-audio \
   -no-snapshot -no-boot-anim -gpu swiftshader > "$work/emulator.log" 2>&1 &
 emulator_pid=$!
-if ! timeout 240 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'; then
-  cat "$work/emulator.log"
-  exit 1
-fi
+started=$SECONDS
+until [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null)" == 1 ]]; do
+  if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS - started >= 240 )); then
+    echo "::error::LedgerSmoke failed to boot after $((SECONDS - started)) seconds."
+    cat "$work/emulator.log"
+    exit 1
+  fi
+  sleep 2
+done
+echo "Emulator ready after $((SECONDS - started)) seconds."
 adb emu avd name | grep -q '^LedgerSmoke'
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard

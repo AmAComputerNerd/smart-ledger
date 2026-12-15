@@ -92,6 +92,10 @@ jobs:
           image="system-images;android-35;google_apis;x86_64"
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           "$tools/sdkmanager" "emulator" "$image"
+          # avdmanager and the emulator can resolve different default user directories.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/ledger-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd --name LedgerSmoke --package "$image"
           bash "$RUNNER_TEMP/smoke-test.sh" "$RUNNER_TEMP/unsigned.apk"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
