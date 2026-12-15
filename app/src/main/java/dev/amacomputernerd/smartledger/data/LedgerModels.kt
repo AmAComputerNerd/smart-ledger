@@ -1,5 +1,6 @@
 package dev.amacomputernerd.smartledger.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -8,6 +9,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Relation
 import dev.amacomputernerd.smartledger.domain.Direction
 import dev.amacomputernerd.smartledger.domain.SplitType
+import java.time.LocalDate
 
 @Entity(tableName = "people")
 data class Person(
@@ -26,7 +28,8 @@ data class Expense(
     val splitType: SplitType,
     val notes: String?,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = createdAt
+    val updatedAt: Long = createdAt,
+    @ColumnInfo(defaultValue = "0") val transactionDate: LocalDate = LocalDate.now()
 )
 
 @Entity(

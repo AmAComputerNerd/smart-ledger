@@ -4,9 +4,7 @@ import dev.amacomputernerd.smartledger.data.ExpenseDetails
 import dev.amacomputernerd.smartledger.domain.Direction
 import java.io.Serializable
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 
 internal enum class Payment(val label: String) {
@@ -20,9 +18,6 @@ internal enum class Period(val label: String) {
 internal enum class SortOrder(val label: String) {
     NEWEST("Newest"), OLDEST("Oldest"), HIGHEST("Highest amount"), LOWEST("Lowest amount")
 }
-
-internal fun ExpenseDetails.date(zone: ZoneId): LocalDate =
-    Instant.ofEpochMilli(expense.createdAt).atZone(zone).toLocalDate()
 
 internal data class TransactionFilters(
     val query: String = "",
@@ -59,7 +54,6 @@ internal data class TransactionFilters(
     fun results(
         history: List<ExpenseDetails>,
         names: Map<Long, String>,
-        zone: ZoneId,
         today: LocalDate
     ): List<ExpenseDetails> {
         val text = query.trim()
@@ -75,7 +69,7 @@ internal data class TransactionFilters(
             val expense = entry.expense
             (direction == null || expense.direction == direction) &&
                 expense.amountCents in min..max &&
-                (dates == null || entry.date(zone) in dates) &&
+                (dates == null || expense.transactionDate in dates) &&
                 (people.isEmpty() || entry.shares.any { it.personId in people }) &&
                 (text.isEmpty() || expense.description.contains(text, ignoreCase = true) ||
                     entry.shares.any { names[it.personId]?.contains(text, ignoreCase = true) == true }) &&

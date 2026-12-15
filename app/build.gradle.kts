@@ -9,6 +9,7 @@ ksp {
 }
 
 android {
+    sourceSets["androidTest"].assets.srcDir("schemas")
     buildFeatures {
         compose = true
         buildConfig = true
@@ -54,6 +55,11 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.test)
     debugImplementation(libs.androidx.compose.test.manifest)
     implementation(libs.androidx.room.runtime)
+    androidTestImplementation(libs.androidx.room.testing)
+    // MigrationTestHelper shares the debug APK's serialization runtime with DataStore.
+    constraints {
+        debugImplementation(libs.kotlinx.serialization.json)
+    }
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)

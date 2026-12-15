@@ -98,7 +98,7 @@ private fun FilterForm(
             Choices("Sort by", SortOrder.entries, filters.order, SortOrder::label) {
                 change(filters.copy(order = it))
             }
-            Choices("Date added", Period.entries, filters.period, Period::label) {
+            Choices("Transaction date", Period.entries, filters.period, Period::label) {
                 change(filters.copy(period = it))
             }
             if (filters.period == Period.CUSTOM) {
@@ -151,12 +151,14 @@ private fun RowScope.AmountLimit(label: String, value: String, change: (String) 
 }
 
 @Composable
-private fun DateButton(label: String, date: LocalDate?, select: (LocalDate) -> Unit) {
+internal fun DateButton(label: String, date: LocalDate?, limitToToday: Boolean = false, select: (LocalDate) -> Unit) {
     val context = LocalContext.current
     OutlinedButton({
         val initial = date ?: LocalDate.now()
         DatePickerDialog(context, { _, year, month, day -> select(LocalDate.of(year, month + 1, day)) },
-            initial.year, initial.monthValue - 1, initial.dayOfMonth).show()
+            initial.year, initial.monthValue - 1, initial.dayOfMonth).apply {
+            if (limitToToday) datePicker.maxDate = System.currentTimeMillis()
+        }.show()
     }) {
         Text(if (date == null) label else "$label: ${date.format(DateTimeFormatter.ofPattern("d MMM yyyy"))}")
     }

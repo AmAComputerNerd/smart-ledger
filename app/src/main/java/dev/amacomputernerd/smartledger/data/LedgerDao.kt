@@ -9,6 +9,7 @@ import dev.amacomputernerd.smartledger.domain.Direction
 import dev.amacomputernerd.smartledger.domain.Split
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 
 @Dao
 abstract class LedgerDao {
@@ -26,7 +27,7 @@ abstract class LedgerDao {
     abstract fun balances(): Flow<List<PersonBalance>>
 
     @Transaction
-    @Query("SELECT * FROM expenses ORDER BY createdAt DESC, id DESC")
+    @Query("SELECT * FROM expenses ORDER BY transactionDate DESC, createdAt DESC, id DESC")
     abstract fun history(): Flow<List<ExpenseDetails>>
 
     @Transaction
@@ -80,29 +81,35 @@ abstract class LedgerDao {
         direction: Direction,
         split: Split,
         notes: String? = null,
-        expenseId: Long? = null
+        expenseId: Long? = null,
+        transactionDate: LocalDate? = null
     ): Long {
         require(description.isNotBlank()) { "Description is required" }
         val amounts = split.allocate(amountCents).toMutableMap()
+        val previous = expenseId?.let { requireNotNull(findExpense(it)) { "Expense not found" } }
+        val date = transactionDate ?: previous?.transactionDate ?: LocalDate.now()
+        require(date == previous?.transactionDate || date <= LocalDate.now()) {
+            "Transaction date cannot be in the future"
+        }
         val expense = Expense(
             description = description.trim(),
             amountCents = amountCents,
             direction = direction,
             splitType = split.type,
-            notes = notes
+            notes = notes,
+            transactionDate = date
         )
-        val id = if (expenseId == null) {
+        val id = if (previous == null) {
             insertExpense(expense)
         } else {
-            val previous = requireNotNull(findExpense(expenseId)) { "Expense not found" }
-            for (share in paidShares(expenseId)) {
+            for (share in paidShares(previous.id)) {
                 require(previous.direction == direction && amounts.remove(share.personId) == share.amountCents) {
                     "Undo payment before changing a settled share"
                 }
             }
-            updateExpense(expense.copy(id = expenseId, createdAt = previous.createdAt))
-            removeUnpaidShares(expenseId)
-            expenseId
+            updateExpense(expense.copy(id = previous.id, createdAt = previous.createdAt))
+            removeUnpaidShares(previous.id)
+            previous.id
         }
         require(activeCount(amounts.keys.toList()) == amounts.size) { "Select active people only" }
         insertShares(amounts.map { (personId, cents) -> Share(id, personId, cents) })

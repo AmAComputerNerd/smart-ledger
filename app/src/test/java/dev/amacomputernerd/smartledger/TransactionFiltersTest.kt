@@ -18,10 +18,11 @@ class TransactionFiltersTest {
     private val zone = ZoneId.of("Australia/Sydney")
     private val today = LocalDate.of(2026, 12, 15)
     private fun expense(id: Long, daysAgo: Long, amount: Long, vararg paid: Boolean): ExpenseDetails {
-        val created = today.minusDays(daysAgo).atStartOfDay(zone).toInstant().toEpochMilli()
+        val created = today.atStartOfDay(zone).toInstant().toEpochMilli()
         val direction = if (id == 2L) Direction.OUTGOING else Direction.INCOMING
         return ExpenseDetails(
-            Expense(id, "Dinner $id", amount, direction, SplitType.EQUAL, null, created),
+            Expense(id, "Dinner $id", amount, direction, SplitType.EQUAL, null, created,
+                transactionDate = today.minusDays(daysAgo)),
             paid.mapIndexed { index, settled ->
                 Share(id, index + 1L, amount / paid.size, if (settled) created else null)
             }
@@ -33,7 +34,7 @@ class TransactionFiltersTest {
         expense(1, 2, 100, false), expense(0, 15, 1700, false)
     )
     private fun ids(filters: TransactionFilters) =
-        filters.results(history, mapOf(1L to "Alex", 2L to "Sam"), zone, today).map { it.expense.id }
+        filters.results(history, mapOf(1L to "Alex", 2L to "Sam"), today).map { it.expense.id }
 
     @Test
     fun mixedSharesMatchOutstandingButNotUnpaid() {

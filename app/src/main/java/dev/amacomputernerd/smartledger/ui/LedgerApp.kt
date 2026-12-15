@@ -45,7 +45,6 @@ import dev.amacomputernerd.smartledger.data.PersonBalance
 import dev.amacomputernerd.smartledger.data.Share
 import dev.amacomputernerd.smartledger.domain.Direction
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -156,10 +155,9 @@ private fun Dashboard(
     BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
     val list = lists[tab.ordinal]
     val title = if (tab == Tab.HOME) "Overview" else tab.label
-    val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+    val today = LocalDate.now()
     val transactions = if (tab == Tab.TRANSACTIONS) {
-        remember(history, names, filters, zone, today) { filters.results(history, names, zone, today) }
+        remember(history, names, filters, today) { filters.results(history, names, today) }
     } else emptyList()
     val people = if (tab == Tab.PEOPLE) {
         remember(balances, peopleFilters) { peopleFilters.results(balances) }
@@ -304,7 +302,7 @@ private fun Dashboard(
                 }
                 val byAmount = tab == Tab.TRANSACTIONS && filters.byAmount
                 val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-                entries.groupBy { if (byAmount) null else it.date(zone) }.forEach { (date, expenses) ->
+                entries.groupBy { if (byAmount) null else it.expense.transactionDate }.forEach { (date, expenses) ->
                     if (date != null) item {
                         Text(date.format(formatter),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -312,7 +310,7 @@ private fun Dashboard(
                     }
                     items(expenses, key = { it.expense.id }) { entry ->
                         val participants = entry.shares.joinToString { names[it.personId] ?: "..." }
-                        val subtitle = if (byAmount) "${entry.date(zone).format(formatter)} · $participants" else participants
+                        val subtitle = if (byAmount) "${entry.expense.transactionDate.format(formatter)} · $participants" else participants
                         TransactionRow(entry, subtitle) {
                             selected = entry.expense.id
                         }
@@ -443,6 +441,8 @@ private fun TransactionDetails(
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
                 BalancePanel {
                     Text(entry.expense.description, style = MaterialTheme.typography.headlineSmall)
+                    Text(entry.expense.transactionDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
+                        style = MaterialTheme.typography.bodyMedium)
                     Balance(entry.signedAmount, large = true, inverted = true)
                     Text(if (entry.expense.direction == Direction.INCOMING) "They owe me" else "I owe them")
                     Text("Outstanding: ${money(entry.outstandingCents)}")

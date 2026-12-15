@@ -33,7 +33,7 @@ If Tristina also bought you a $10 ticket, log it under **I owe them**. Tristina'
 | Tab | What you'll find |
 | --- | --- |
 | **Home** | Net balance, totals in both directions, outstanding balances and recent activity. |
-| **Transactions** | Search descriptions or names. Combine date, amount, participant, direction and payment filters. Open a transaction to edit it, mark a share paid, undo a payment or delete it. |
+| **Transactions** | Choose a date when recording an expense or correct it later. Search descriptions or names, filter by amount, participant, direction or payment status, and mark shares paid or unpaid. |
 | **People** | See each person's share of group expenses. Add a transaction with them preselected, settle their outstanding shares together or archive a settled person. |
 | **Settings** | Choose default sort orders and a theme: System, Simple Light, Simple Dark, Simple Midnight, Firefox, Ocean, Space or Furry. |
 
@@ -68,7 +68,13 @@ See [AGENTS.md](AGENTS.md) for project conventions and the rules behind balances
 
 ## What's next
 
-Manual backup and restore come first. Other planned features include CSV export, partial repayments, separate balances for multiple currencies and reusable groups.
+Immediate roadmap, in order:
+
+1. **Editable transaction dates** (complete) — record a past expense or correct its date later.
+2. **Saved groups** — reuse a set of people when splitting expenses.
+3. **Payment reminders** — optional local notifications for outstanding payments.
+
+Everything else is deferred, including backup and restore, CSV export, undo, About and splash screens, release preparation, partial repayments, multiple currencies, biometric lock, widgets, recurring transactions, receipts, analytics, categories and extended themes.
 
 ## Credits
 

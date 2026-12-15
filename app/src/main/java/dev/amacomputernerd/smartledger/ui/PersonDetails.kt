@@ -20,8 +20,6 @@ import dev.amacomputernerd.smartledger.data.ExpenseDetails
 import dev.amacomputernerd.smartledger.data.Overview
 import dev.amacomputernerd.smartledger.data.PersonBalance
 import dev.amacomputernerd.smartledger.domain.Direction
-import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.abs
@@ -105,7 +103,7 @@ internal fun PersonDetails(
                     if (entries.isEmpty()) continue
                     item { Heading(title) }
                     items(entries, key = { it.first.expense.id }) { (entry, share) ->
-                        val date = Instant.ofEpochMilli(entry.expense.createdAt).atZone(ZoneId.systemDefault())
+                        val date = entry.expense.transactionDate
                         TransactionRow(entry, date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)), share) {
                             onTransaction(entry.expense.id)
                         }

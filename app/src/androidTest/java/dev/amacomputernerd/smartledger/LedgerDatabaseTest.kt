@@ -1,6 +1,7 @@
 package dev.amacomputernerd.smartledger
 
 import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.amacomputernerd.smartledger.data.LedgerDatabase
 import dev.amacomputernerd.smartledger.data.Overview
@@ -12,9 +13,16 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 class LedgerDatabaseTest {
+    @get:Rule val migrations = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(), LedgerDatabase::class.java
+    )
+
     private val db = Room.inMemoryDatabaseBuilder(
         InstrumentationRegistry.getInstrumentation().targetContext, LedgerDatabase::class.java
     ).build()
@@ -22,6 +30,44 @@ class LedgerDatabaseTest {
 
     @After
     fun close() = db.close()
+
+    @Test
+    fun migrationKeepsLocalDayAndPaidShare() {
+        val day = LocalDate.of(2024, 2, 29)
+        val created = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        migrations.createDatabase("dates-test", 1).use {
+            it.execSQL("INSERT INTO people VALUES (1, 'Alex', 0, $created)")
+            it.execSQL("INSERT INTO expenses VALUES (1, 'Lunch', 500, 'INCOMING', 'EQUAL', NULL, $created, $created)")
+            it.execSQL("INSERT INTO shares VALUES (1, 1, 500, ${created + 1000})")
+        }
+        migrations.runMigrationsAndValidate("dates-test", 2, true, LedgerDatabase.MIGRATION_1_2).use {
+            it.query("SELECT transactionDate, createdAt, updatedAt, paidAt FROM expenses JOIN shares ON id = expenseId").use { row ->
+                assertTrue(row.moveToFirst())
+                assertEquals(day.toEpochDay(), row.getLong(0))
+                assertEquals(created, row.getLong(1))
+                assertEquals(created, row.getLong(2))
+                assertEquals(created + 1000, row.getLong(3))
+            }
+        }
+    }
+
+    @Test
+    fun backdatingReordersHistoryWithoutChangingCreationOrPayment() = runBlocking {
+        val person = ledger.addPerson("Alex")
+        val split = Split.Equal(listOf(person))
+        val yesterday = LocalDate.now().minusDays(1)
+        val first = ledger.saveExpense("Lunch", 500, INCOMING, split, transactionDate = yesterday)
+        val second = ledger.saveExpense("Coffee", 200, INCOMING, split)
+        ledger.setPaid(second, person, true)
+        val before = ledger.history().first().first()
+        assertEquals(second, before.expense.id)
+        ledger.saveExpense("Coffee", 200, INCOMING, split, expenseId = second, transactionDate = yesterday.minusDays(1))
+        val history = ledger.history().first()
+        assertEquals(listOf(first, second), history.map { it.expense.id })
+        assertEquals(yesterday.minusDays(1), history.last().expense.transactionDate)
+        assertEquals(before.expense.createdAt, history.last().expense.createdAt)
+        assertEquals(before.shares, history.last().shares)
+    }
 
     @Test
     fun paymentsOnlyAffectOutstandingShares() = runBlocking {

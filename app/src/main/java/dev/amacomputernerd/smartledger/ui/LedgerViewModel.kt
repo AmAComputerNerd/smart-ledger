@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.time.LocalDate
 
 class LedgerViewModel(
     private val database: LedgerDatabase,
@@ -109,9 +110,10 @@ class LedgerViewModel(
         require(dao.restorePerson(id) == 1) { "Person not found." }
     }
 
-    fun save(description: String, amount: Long, direction: Direction, split: Split) = write {
+    fun save(description: String, amount: Long, direction: Direction, split: Split, date: LocalDate) = write {
         val expense = original?.expense
-        dao.saveExpense(description, amount, direction, split, notes = expense?.notes, expenseId = expense?.id)
+        dao.saveExpense(description, amount, direction, split, notes = expense?.notes,
+            expenseId = expense?.id, transactionDate = date)
         closeEditor()
     }
 

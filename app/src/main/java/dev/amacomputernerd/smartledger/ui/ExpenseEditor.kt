@@ -23,6 +23,7 @@ import dev.amacomputernerd.smartledger.data.PersonBalance
 import dev.amacomputernerd.smartledger.domain.Direction
 import dev.amacomputernerd.smartledger.domain.Split
 import dev.amacomputernerd.smartledger.domain.SplitType
+import java.time.LocalDate
 
 @Composable
 fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
@@ -32,6 +33,7 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
     var direction by rememberSaveable { mutableStateOf(expense?.direction ?: Direction.INCOMING) }
     var amount by rememberSaveable { mutableStateOf(expense?.amountCents?.let(::editableAmount).orEmpty()) }
     var description by rememberSaveable { mutableStateOf(expense?.description.orEmpty()) }
+    var date by rememberSaveable { mutableStateOf(expense?.transactionDate ?: LocalDate.now()) }
     var selected by rememberSaveable {
         // Room does not store selection order. Give remainder cents to their original recipients.
         mutableStateOf(if (expense == null) listOfNotNull(model.preselectedPersonId)
@@ -71,7 +73,7 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
     BackHandler(onBack = back)
     val save: @Composable () -> Unit = {
         Button(
-            onClick = { model.save(description, requireNotNull(total), direction, split) },
+            onClick = { model.save(description, requireNotNull(total), direction, split, date) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             enabled = !model.saving && description.isNotBlank() && allocation != null && !changesPaidShare
         ) { Text(if (expense == null) "Save transaction" else "Save changes") }
@@ -116,6 +118,7 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
                 description, { description = it }, Modifier.fillMaxWidth(),
                 label = { Text("Description") }, singleLine = true
             )
+            DateButton("Transaction date", date, limitToToday = true) { date = it }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("People", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 TextButton({ model.addingPerson = true }) { Text("Add person") }

@@ -1,5 +1,7 @@
 package dev.amacomputernerd.smartledger
 
+import android.view.View
+import android.widget.DatePicker
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -7,6 +9,12 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.room.Room
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.UiController
+import androidx.test.espresso.ViewAction
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
+import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.amacomputernerd.smartledger.data.LedgerDatabase
 import dev.amacomputernerd.smartledger.domain.Direction
@@ -24,6 +32,9 @@ import org.junit.rules.ExternalResource
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 class LedgerUiTest {
     @get:Rule(order = 1) val compose = createComposeRule()
@@ -284,12 +295,41 @@ class LedgerUiTest {
     }
 
     @Test
+    fun recentTransactionKeepsFullTotalAsPeoplePay() {
+        val ledger = database.ledger()
+        val (id, alex, sam) = runBlocking {
+            val alex = ledger.addPerson("Alex")
+            val sam = ledger.addPerson("Sam")
+            val id = ledger.saveExpense("Dinner", 1200, Direction.INCOMING, Split.Equal(listOf(alex, sam)))
+            Triple(id, alex, sam)
+        }
+        compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
+        fun checkRow(status: String) {
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Dinner"))
+            awaitText(status)
+            compose.onNode(hasText("Dinner") and hasText(status)).assert(hasText("+$12.00"))
+        }
+        checkRow("Unpaid")
+        runBlocking { ledger.setPaid(id, alex, true) }
+        checkRow("1 of 2 paid")
+        compose.onNodeWithText("Dinner").performClick()
+        awaitText("Outstanding: $6.00")
+        compose.onNodeWithContentDescription("Back").performClick()
+        awaitText("Overview")
+        runBlocking { ledger.setPaid(id, sam, true) }
+        checkRow("Paid")
+    }
+
+    @Test
     fun editPreservesPaidRemainderAndDeleteRequiresConfirmation() {
         val ledger = database.ledger()
+        val date = LocalDate.of(2024, 2, 29)
         val original = runBlocking {
             val alex = ledger.addPerson("Alex")
             val sam = ledger.addPerson("Sam")
-            val id = ledger.saveExpense("Dinner", 1001, Direction.INCOMING, Split.Equal(listOf(sam, alex)))
+            val id = ledger.saveExpense("Dinner", 1001, Direction.INCOMING, Split.Equal(listOf(sam, alex)),
+                transactionDate = date)
             ledger.setPaid(id, sam, true)
             ledger.archivePerson(sam)
             ledger.details(id).first()!!
@@ -301,6 +341,7 @@ class LedgerUiTest {
         compose.onNodeWithText("1 of 2 paid").assertIsDisplayed()
         compose.onNodeWithText("Dinner").performClick()
         compose.onNodeWithText("Transaction details").assertIsDisplayed()
+        compose.onNodeWithText(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))).assertIsDisplayed()
         compose.onNodeWithText("Edit").performClick()
         compose.onNodeWithText("Edit transaction").assertIsDisplayed()
         compose.onNodeWithText("Transactions").assertDoesNotExist()
@@ -309,6 +350,17 @@ class LedgerUiTest {
         awaitText("Transaction details")
         compose.onNodeWithText("Dinner").assertIsDisplayed()
         compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithText("Transaction date: ${date.format(DateTimeFormatter.ofPattern("d MMM yyyy"))}")
+            .performScrollTo().performClick()
+        val corrected = date.minusDays(1)
+        onView(isAssignableFrom(DatePicker::class.java)).perform(object : ViewAction {
+            override fun getConstraints() = isAssignableFrom(DatePicker::class.java)
+            override fun getDescription() = "Select $corrected"
+            override fun perform(controller: UiController, view: View) {
+                (view as DatePicker).updateDate(corrected.year, corrected.monthValue - 1, corrected.dayOfMonth)
+            }
+        })
+        onView(withId(android.R.id.button1)).perform(click())
         compose.onNodeWithText("Paid · $5.01").assertExists()
         compose.onNodeWithText("I owe them").assertIsNotEnabled()
         compose.onNodeWithText("Description").performTextReplacement("Lunch")
@@ -320,6 +372,7 @@ class LedgerUiTest {
         awaitText("Outstanding: $7.00")
         val updated = runBlocking { ledger.history().first().single() }
         assertEquals(original.expense.id, updated.expense.id)
+        assertEquals(corrected, updated.expense.transactionDate)
         assertEquals("Lunch", updated.expense.description)
         assertEquals(original.shares.single { it.paidAt != null }, updated.shares.single { it.paidAt != null })
         compose.onNodeWithText("Delete transaction").performScrollTo().performClick()
