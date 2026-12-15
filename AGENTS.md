@@ -14,6 +14,7 @@ The app is a single Gradle module. Kotlin paths below are relative to `app/src/m
 | Screen state and write errors | `ui/LedgerViewModel.kt` |
 | Tab navigation, dashboard and shared rows | `ui/LedgerApp.kt` |
 | Editing and individual ledgers | `ui/ExpenseEditor.kt`, `ui/PersonDetails.kt` |
+| Group management and participant shortcuts | `ui/SavedGroups.kt` |
 | Search and sorting | `ui/SearchField.kt`, `ui/PeopleSearch.kt`, `ui/TransactionFilters.kt`, `ui/TransactionSearch.kt` |
 | Themes, settings and currency display | `ui/LedgerDesign.kt`, `ui/LedgerSettings.kt`, `ui/SettingsScreen.kt`, `ui/Money.kt` |
 
@@ -28,6 +29,7 @@ Use the Gradle wrapper, Kotlin DSL and `gradle/libs.versions.toml`. The daemon u
 - A person's ledger shows their share, not the entire group expense. `settlePerson` must not change other participants' shares. Distinguish a partially settled group from a partially repaid individual share; the latter isn't supported yet.
 - Use the guarded DAO operations. Keep multi-table edits atomic. Preserve creation dates and paid shares, including payment timestamps. Require payment reversal before changing a paid share or its direction. Never silently drop archived participants from historical entries.
 - Archive only people with no outstanding shares. Deleting an expense cascades to its shares; keep explicit confirmation in the UI.
+- Saved groups are ordered selection shortcuts, not transaction owners. Append only active members in saved order, without duplicating participants or changing existing shares in the database.
 
 ## Persistence and UI
 

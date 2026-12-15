@@ -19,6 +19,31 @@ data class Person(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "saved_groups")
+data class SavedGroup(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String
+)
+
+@Entity(
+    tableName = "group_members",
+    primaryKeys = ["groupId", "personId"],
+    indices = [Index("personId")],
+    foreignKeys = [
+        ForeignKey(SavedGroup::class, ["id"], ["groupId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Person::class, ["id"], ["personId"])
+    ]
+)
+data class GroupMember(val groupId: Long, val personId: Long, val position: Int)
+
+data class GroupDetails(
+    @Embedded val group: SavedGroup,
+    @Relation(parentColumn = "id", entityColumn = "groupId")
+    val members: List<GroupMember>
+) {
+    val personIds: List<Long> get() = members.sortedBy { it.position }.map { it.personId }
+}
+
 @Entity(tableName = "expenses")
 data class Expense(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

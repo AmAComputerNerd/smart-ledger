@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.amacomputernerd.smartledger.data.ExpenseDetails
+import dev.amacomputernerd.smartledger.data.GroupDetails
 import dev.amacomputernerd.smartledger.data.LedgerDatabase
 import dev.amacomputernerd.smartledger.data.Person
 import dev.amacomputernerd.smartledger.domain.Direction
@@ -30,6 +31,8 @@ class LedgerViewModel(
     val balances = dao.balances()
     val overview = dao.overview()
     val history = dao.history()
+    val groups = dao.groups()
+    var editingGroup by mutableStateOf<GroupDetails?>(null)
     internal val settings = store.data.map { LedgerSettings.read(it) }.retryWhen { failure, attempt ->
         if (failure !is IOException) return@retryWhen false
         if (attempt == 0L) {
@@ -100,6 +103,17 @@ class LedgerViewModel(
 
     fun settlePerson(id: Long) = write {
         require(dao.settlePerson(id) > 0) { "No outstanding shares to settle." }
+    }
+
+    fun saveGroup(name: String, personIds: List<Long>) = write {
+        val group = requireNotNull(editingGroup)
+        dao.saveGroup(name, personIds, group.group.id.takeIf { it != 0L })
+        editingGroup = null
+    }
+
+    fun deleteGroup(id: Long) = write {
+        require(dao.deleteGroup(id) == 1) { "Group not found." }
+        editingGroup = null
     }
 
     fun archive(id: Long) = write {

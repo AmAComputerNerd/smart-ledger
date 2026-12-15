@@ -40,7 +40,7 @@ class LedgerDatabaseTest {
             it.execSQL("INSERT INTO expenses VALUES (1, 'Lunch', 500, 'INCOMING', 'EQUAL', NULL, $created, $created)")
             it.execSQL("INSERT INTO shares VALUES (1, 1, 500, ${created + 1000})")
         }
-        migrations.runMigrationsAndValidate("dates-test", 2, true, LedgerDatabase.MIGRATION_1_2).use {
+        migrations.runMigrationsAndValidate("dates-test", 3, true, LedgerDatabase.MIGRATION_1_2).use {
             it.query("SELECT transactionDate, createdAt, updatedAt, paidAt FROM expenses JOIN shares ON id = expenseId").use { row ->
                 assertTrue(row.moveToFirst())
                 assertEquals(day.toEpochDay(), row.getLong(0))
@@ -49,6 +49,32 @@ class LedgerDatabaseTest {
                 assertEquals(created + 1000, row.getLong(3))
             }
         }
+    }
+
+    @Test
+    fun savedGroupsPreserveSplitOrderAndNeverRewriteExpenses() = runBlocking {
+        val alex = ledger.addPerson("Alex")
+        val sam = ledger.addPerson("Sam")
+        val ben = ledger.addPerson("Ben")
+        val id = ledger.saveGroup(" Flatmates ", listOf(sam, alex))
+        val group = ledger.groups().first().single()
+        assertEquals("Flatmates", group.group.name)
+        assertEquals(listOf(sam, alex), group.personIds)
+        val expense = ledger.saveExpense("Dinner", 101, INCOMING, Split.Equal(group.personIds))
+        ledger.setPaid(expense, sam, true)
+        val original = ledger.details(expense).first()!!
+        assertEquals(51L, original.shares.single { it.personId == sam }.amountCents)
+        ledger.archivePerson(sam)
+        for (ids in listOf(listOf(alex), listOf(ben, ben), listOf(alex, sam), listOf(ben, -1L))) {
+            assertTrue(runCatching { ledger.saveGroup("Invalid", ids) }.exceptionOrNull() is IllegalArgumentException)
+        }
+        assertTrue(runCatching { ledger.saveGroup("flatmates", listOf(alex, ben)) }.isFailure)
+        assertEquals(group, ledger.groups().first().single())
+        ledger.saveGroup("Friends", listOf(alex, ben), id)
+        assertEquals(listOf(alex, ben), ledger.groups().first().single().personIds)
+        assertEquals(1, ledger.deleteGroup(id))
+        assertTrue(ledger.groups().first().isEmpty())
+        assertEquals(original, ledger.details(expense).first())
     }
 
     @Test

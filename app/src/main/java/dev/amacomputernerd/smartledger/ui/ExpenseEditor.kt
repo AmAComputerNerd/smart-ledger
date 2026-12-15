@@ -16,9 +16,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.amacomputernerd.smartledger.data.PersonBalance
 import dev.amacomputernerd.smartledger.domain.Direction
 import dev.amacomputernerd.smartledger.domain.Split
@@ -34,6 +36,8 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
     var amount by rememberSaveable { mutableStateOf(expense?.amountCents?.let(::editableAmount).orEmpty()) }
     var description by rememberSaveable { mutableStateOf(expense?.description.orEmpty()) }
     var date by rememberSaveable { mutableStateOf(expense?.transactionDate ?: LocalDate.now()) }
+    val groups by model.groups.collectAsStateWithLifecycle(emptyList())
+    var pickingGroup by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable {
         // Room does not store selection order. Give remainder cents to their original recipients.
         mutableStateOf(if (expense == null) listOfNotNull(model.preselectedPersonId)
@@ -69,6 +73,12 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
         }
     }
     val changesPaidShare = allocation != null && paid.any { (id, cents) -> allocation[id] != cents }
+    if (pickingGroup) {
+        GroupList(model, people, groups, dismiss = { pickingGroup = false }) { ids ->
+            selected = (selected + ids).distinct()
+            pickingGroup = false
+        }
+    }
     val back = { if (!model.saving) model.closeEditor() }
     BackHandler(onBack = back)
     val save: @Composable () -> Unit = {
@@ -124,6 +134,12 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
                 TextButton({ model.addingPerson = true }) { Text("Add person") }
             }
             if (people.isEmpty()) Text("Add a person, then select them to assign a share.")
+            if (groups.isNotEmpty()) {
+                val focus = LocalFocusManager.current
+                OutlinedButton({ focus.clearFocus(); pickingGroup = true }, Modifier.fillMaxWidth()) {
+                    Text("Add from group")
+                }
+            }
             if (selected.size > 1) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FilterChip(!custom, { custom = false }, label = { Text("Equal") })

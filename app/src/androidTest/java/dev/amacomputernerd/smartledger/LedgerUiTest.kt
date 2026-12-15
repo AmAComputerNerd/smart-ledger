@@ -295,6 +295,50 @@ class LedgerUiTest {
     }
 
     @Test
+    fun createGroupAndAddItsActiveMembersWithoutDuplicates() {
+        val ledger = database.ledger()
+        val ben = runBlocking {
+            ledger.addPerson("Alex")
+            ledger.addPerson("Sam")
+            ledger.addPerson("Ben")
+        }
+        compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
+        compose.onNodeWithText("People").performClick()
+        compose.onNodeWithText("Saved groups").performClick()
+        compose.onNodeWithText("New group").performClick()
+        compose.onNodeWithText("Group name").performTextInput("Housemates")
+        fun member(name: String) = compose.onNode(hasText(name) and isToggleable())
+        member("Sam").performClick()
+        compose.onNodeWithText("Save group").assertIsNotEnabled()
+        member("Alex").performClick()
+        member("Ben").performClick()
+        compose.onNodeWithText("Save group").performClick()
+        awaitText("Housemates")
+        compose.onNodeWithText("Close").performClick()
+        runBlocking { ledger.archivePerson(ben) }
+        compose.onNodeWithContentDescription("New transaction").performClick()
+        compose.onNodeWithText("Amount").performTextInput("10.01")
+        compose.onNodeWithText("Description").performTextInput("Lunch")
+        member("Alex").performScrollTo().performClick()
+        compose.onNodeWithText("Add from group").performScrollTo().performClick()
+        compose.onNodeWithText("1 archived").assertExists()
+        compose.onNodeWithText("Housemates").performClick()
+        member("Alex").assertIsOn().assert(hasText("$5.01"))
+        member("Sam").assertIsOn().assert(hasText("$5.00"))
+        compose.onNodeWithText("Save transaction").performScrollTo().performClick()
+        awaitText("Saved groups")
+        compose.onNodeWithText("Saved groups").performClick()
+        awaitText("Housemates")
+        compose.onNodeWithText("Housemates").performClick()
+        compose.onNodeWithText("Delete group").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        awaitText("Save people you often split expenses with.")
+        assertEquals(emptyList<Long>(), runBlocking { ledger.groups().first().map { it.group.id } })
+        assertEquals(2, runBlocking { ledger.history().first().single().shares.size })
+    }
+
+    @Test
     fun recentTransactionKeepsFullTotalAsPeoplePay() {
         val ledger = database.ledger()
         val (id, alex, sam) = runBlocking {

@@ -1,6 +1,7 @@
 package dev.amacomputernerd.smartledger.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -15,7 +16,11 @@ class LedgerDateConverters {
     @TypeConverter fun fromEpochDay(day: Long): LocalDate = LocalDate.ofEpochDay(day)
 }
 
-@Database(entities = [Person::class, Expense::class, Share::class], version = 2)
+@Database(
+    entities = [Person::class, Expense::class, Share::class, SavedGroup::class, GroupMember::class],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 2, to = 3)]
+)
 @TypeConverters(LedgerDateConverters::class)
 abstract class LedgerDatabase : RoomDatabase() {
     abstract fun ledger(): LedgerDao

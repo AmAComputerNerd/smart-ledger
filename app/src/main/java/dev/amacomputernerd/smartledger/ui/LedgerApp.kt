@@ -81,6 +81,7 @@ fun LedgerApp(model: LedgerViewModel) {
             screens.SaveableStateProvider("dashboard") { Dashboard(model, balances, active, history, overview, settings) }
         }
         val person = model.renaming
+        model.editingGroup?.let { GroupEditor(model, it, balances) }
         if (model.addingPerson || person != null) {
             var name by rememberSaveable(person?.id) { mutableStateOf(person?.name.orEmpty()) }
             val dismiss = { if (!model.saving) model.dismissPersonDialog() }
@@ -124,6 +125,7 @@ private fun Dashboard(
     var transactionDefault by rememberSaveable { mutableStateOf(settings.transactions) }
     var peopleDefault by rememberSaveable { mutableStateOf(settings.people) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
+    var showGroups by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<Long?>(null) }
     var personId by rememberSaveable { mutableStateOf<Long?>(null) }
     val personList = key(personId) { rememberLazyListState() }
@@ -153,6 +155,12 @@ private fun Dashboard(
         return
     }
     BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
+    if (showGroups) {
+        val groups by model.groups.collectAsStateWithLifecycle(null)
+        groups?.let {
+            if (model.editingGroup == null) GroupList(model, balances, it, dismiss = { showGroups = false })
+        }
+    }
     val list = lists[tab.ordinal]
     val title = if (tab == Tab.HOME) "Overview" else tab.label
     val today = LocalDate.now()
@@ -257,6 +265,9 @@ private fun Dashboard(
             if (tab == Tab.SETTINGS) {
                 settingsItems(settings, model)
             } else if (tab == Tab.PEOPLE) {
+                item(key = "saved-groups") {
+                    OutlinedButton({ showGroups = true }, Modifier.fillMaxWidth()) { Text("Saved groups") }
+                }
                 item(key = "people-search") {
                     PeopleSearch(peopleFilters, settings.people) {
                         if (it.query != peopleFilters.query) showArchived = it.query.isNotBlank()

@@ -27,6 +27,13 @@ abstract class LedgerDao {
     abstract fun balances(): Flow<List<PersonBalance>>
 
     @Transaction
+    @Query("SELECT * FROM saved_groups ORDER BY name COLLATE NOCASE, id")
+    abstract fun groups(): Flow<List<GroupDetails>>
+
+    @Query("DELETE FROM saved_groups WHERE id = :id")
+    abstract suspend fun deleteGroup(id: Long): Int
+
+    @Transaction
     @Query("SELECT * FROM expenses ORDER BY transactionDate DESC, createdAt DESC, id DESC")
     abstract fun history(): Flow<List<ExpenseDetails>>
 
@@ -42,6 +49,9 @@ abstract class LedgerDao {
         (SELECT 1 FROM shares WHERE personId = :id AND paidAt IS NULL)
     """)
     abstract suspend fun archivePerson(id: Long): Int
+
+    @Query("DELETE FROM expenses WHERE id = :id")
+    abstract suspend fun deleteExpense(id: Long): Int
 
     // Public functions (DAO-built models)
     fun overview(): Flow<Overview> = balances().map { people ->
@@ -70,9 +80,6 @@ abstract class LedgerDao {
 
     suspend fun settlePerson(personId: Long): Int =
         updatePayment(null, personId, System.currentTimeMillis())
-
-    @Query("DELETE FROM expenses WHERE id = :id")
-    abstract suspend fun deleteExpense(id: Long): Int
 
     @Transaction
     open suspend fun saveExpense(
@@ -116,7 +123,47 @@ abstract class LedgerDao {
         return id
     }
 
+    @Transaction
+    open suspend fun saveGroup(name: String, personIds: List<Long>, groupId: Long? = null): Long {
+        val label = name.trim()
+        require(label.isNotEmpty()) { "Enter a group name." }
+        require(personIds.size >= 2 && personIds.distinct().size == personIds.size) {
+            "Select at least two different people."
+        }
+        require(!groupNameTaken(label, groupId)) { "A group with that name already exists." }
+        val existing = groupId?.let { memberIds(it) }.orEmpty()
+        val added = personIds - existing.toSet()
+        require(added.isEmpty() || activeCount(added) == added.size) { "Only active people can be added." }
+        val id = if (groupId == null) {
+            insertGroup(SavedGroup(name = label))
+        } else {
+            require(updateGroup(SavedGroup(groupId, label)) == 1) { "Group not found." }
+            removeMembers(groupId)
+            groupId
+        }
+        insertMembers(personIds.mapIndexed { index, personId -> GroupMember(id, personId, index) })
+        return id
+    }
+
     // Protected (SQL op) functions
+    @Query("SELECT EXISTS(SELECT 1 FROM saved_groups WHERE name = :name COLLATE NOCASE AND (:id IS NULL OR id != :id))")
+    protected abstract suspend fun groupNameTaken(name: String, id: Long?): Boolean
+
+    @Query("SELECT personId FROM group_members WHERE groupId = :id")
+    protected abstract suspend fun memberIds(id: Long): List<Long>
+
+    @Insert
+    protected abstract suspend fun insertGroup(group: SavedGroup): Long
+
+    @Update
+    protected abstract suspend fun updateGroup(group: SavedGroup): Int
+
+    @Query("DELETE FROM group_members WHERE groupId = :id")
+    protected abstract suspend fun removeMembers(id: Long)
+
+    @Insert
+    protected abstract suspend fun insertMembers(members: List<GroupMember>)
+
     @Query("SELECT * FROM expenses WHERE id = :id")
     protected abstract suspend fun findExpense(id: Long): Expense?
 
