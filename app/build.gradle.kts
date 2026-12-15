@@ -23,8 +23,8 @@ android {
         applicationId = "dev.amacomputernerd.smartledger"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = providers.gradleProperty("smartLedgerVersionCode").get().toInt()
+        versionName = providers.gradleProperty("smartLedgerVersionName").get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
