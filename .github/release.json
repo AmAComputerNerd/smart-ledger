@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "publication": "publish",
+  "introduction": "The very first release of Smart Ledger, currently containing functionality recording transactions, tracking outstanding balances, splitting expenses between individuals and saved groups, and managing repayments. Also included are transaction history, advanced search and filtering, and a selection of customisable themes with more features to come when I feel like it.",
+  "include_maintenance": true
+}
