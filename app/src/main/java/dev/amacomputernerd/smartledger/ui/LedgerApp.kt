@@ -58,14 +58,16 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 
 @Composable
 fun LedgerApp(model: LedgerViewModel) {
-    LedgerTheme {
+    val loadedSettings by model.settings.collectAsStateWithLifecycle(null)
+    val settings = loadedSettings
+    LedgerTheme(settings ?: LedgerSettings()) {
         val loadedBalances by model.balances.collectAsStateWithLifecycle(null)
         val loadedHistory by model.history.collectAsStateWithLifecycle(null)
         val loadedOverview by model.overview.collectAsStateWithLifecycle(null)
         val balances = loadedBalances
         val history = loadedHistory
         val overview = loadedOverview
-        if (balances == null || history == null || overview == null) {
+        if (settings == null || balances == null || history == null || overview == null) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             }
@@ -77,7 +79,7 @@ fun LedgerApp(model: LedgerViewModel) {
             val participants = model.original?.shares.orEmpty().map { it.personId }.toSet()
             ExpenseEditor(model, balances.filter { !it.person.isArchived || it.person.id in participants })
         } else {
-            screens.SaveableStateProvider("dashboard") { Dashboard(model, balances, active, history, overview) }
+            screens.SaveableStateProvider("dashboard") { Dashboard(model, balances, active, history, overview, settings) }
         }
         val person = model.renaming
         if (model.addingPerson || person != null) {
@@ -113,17 +115,32 @@ private fun Dashboard(
     balances: List<PersonBalance>,
     active: List<PersonBalance>,
     history: List<ExpenseDetails>,
-    overview: Overview
+    overview: Overview,
+    settings: LedgerSettings
 ) {
     val names = balances.associate { it.person.id to it.person.name }
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
-    var filters by rememberSaveable { mutableStateOf(TransactionFilters()) }
-    var peopleFilters by rememberSaveable { mutableStateOf(PeopleFilters()) }
+    var filters by rememberSaveable { mutableStateOf(TransactionFilters(order = settings.transactions)) }
+    var peopleFilters by rememberSaveable { mutableStateOf(PeopleFilters(order = settings.people)) }
+    var transactionDefault by rememberSaveable { mutableStateOf(settings.transactions) }
+    var peopleDefault by rememberSaveable { mutableStateOf(settings.people) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<Long?>(null) }
     var personId by rememberSaveable { mutableStateOf<Long?>(null) }
     val personList = key(personId) { rememberLazyListState() }
     val lists = Tab.entries.map { rememberLazyListState() }
+    LaunchedEffect(settings.transactions, settings.people) {
+        if (transactionDefault != settings.transactions) {
+            transactionDefault = settings.transactions
+            filters = filters.copy(order = transactionDefault)
+            lists[Tab.TRANSACTIONS.ordinal].requestScrollToItem(0)
+        }
+        if (peopleDefault != settings.people) {
+            peopleDefault = settings.people
+            peopleFilters = peopleFilters.copy(order = peopleDefault)
+            lists[Tab.PEOPLE.ordinal].requestScrollToItem(0)
+        }
+    }
     val entry = history.find { it.expense.id == selected }
     if (entry != null) {
         TransactionDetails(entry, names, model) { selected = null }
@@ -221,7 +238,7 @@ private fun Dashboard(
             }
             if (tab == Tab.TRANSACTIONS) {
                 item(key = "search") {
-                    TransactionSearch(filters, names) {
+                    TransactionSearch(filters, names, settings.transactions) {
                         filters = it
                         list.requestScrollToItem(0)
                     }
@@ -240,26 +257,10 @@ private fun Dashboard(
                 item { Heading("Recent transactions") }
             }
             if (tab == Tab.SETTINGS) {
-                item {
-                    ListItem(
-                        modifier = Modifier.clip(MaterialTheme.shapes.large),
-                        leadingContent = { Icon(Icons.Default.Settings, null, tint = MaterialTheme.colorScheme.primary) },
-                        headlineContent = { Text("Appearance") },
-                        supportingContent = { Text("Follows system theme") }
-                    )
-                }
-                item {
-                    ListItem(
-                        modifier = Modifier.clip(MaterialTheme.shapes.large),
-                        leadingContent = { Text("AUD", color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.labelLarge) },
-                        headlineContent = { Text("Currency") },
-                        supportingContent = { Text("Australian dollar (AUD)") }
-                    )
-                }
+                settingsItems(settings, model)
             } else if (tab == Tab.PEOPLE) {
                 item(key = "people-search") {
-                    PeopleSearch(peopleFilters) {
+                    PeopleSearch(peopleFilters, settings.people) {
                         if (it.query != peopleFilters.query) showArchived = it.query.isNotBlank()
                         peopleFilters = it
                         list.requestScrollToItem(0)

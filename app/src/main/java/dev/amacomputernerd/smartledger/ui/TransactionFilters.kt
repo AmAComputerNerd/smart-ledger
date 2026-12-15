@@ -37,9 +37,9 @@ internal data class TransactionFilters(
     val order: SortOrder = SortOrder.NEWEST
 ) : Serializable {
     val byAmount get() = order == SortOrder.HIGHEST || order == SortOrder.LOWEST
-    val count get() = listOf(
+    fun count(defaultOrder: SortOrder) = listOf(
         payment != Payment.ALL, direction != null, period != Period.ALL,
-        minimum.isNotEmpty() || maximum.isNotEmpty(), people.isNotEmpty(), order != SortOrder.NEWEST
+        minimum.isNotEmpty() || maximum.isNotEmpty(), people.isNotEmpty(), order != defaultOrder
     ).count { it }
 
     val error: String? get() {

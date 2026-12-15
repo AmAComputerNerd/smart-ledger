@@ -3,6 +3,9 @@ package dev.amacomputernerd.smartledger
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.amacomputernerd.smartledger.data.LedgerDatabase
@@ -10,22 +13,39 @@ import dev.amacomputernerd.smartledger.domain.Direction
 import dev.amacomputernerd.smartledger.domain.Split
 import dev.amacomputernerd.smartledger.ui.LedgerApp
 import dev.amacomputernerd.smartledger.ui.LedgerViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.rules.ExternalResource
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 
 class LedgerUiTest {
     @get:Rule(order = 1) val compose = createComposeRule()
     private val database = Room.inMemoryDatabaseBuilder(
         InstrumentationRegistry.getInstrumentation().targetContext, LedgerDatabase::class.java
     ).build()
+    private val settingsFile = File.createTempFile(
+        "ledger-test", ".preferences_pb", InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+    )
+    private val settingsJob = SupervisorJob()
+    private val store = PreferenceDataStoreFactory.create(
+        scope = CoroutineScope(Dispatchers.IO + settingsJob)
+    ) { settingsFile }
+    private val model = LedgerViewModel(database, store)
 
     @get:Rule(order = 0)
     val databaseLifetime = object : ExternalResource() {
-        override fun after() = database.close()
+        override fun after() {
+            database.close()
+            runBlocking { settingsJob.cancelAndJoin() }
+            settingsFile.delete()
+        }
     }
 
     private fun awaitText(text: String) {
@@ -35,13 +55,79 @@ class LedgerUiTest {
     }
 
     @Test
+    fun legacyThemeBecomesOneSavedPresetWithoutLosingSortOrder() {
+        val theme = stringPreferencesKey("theme")
+        val accent = stringPreferencesKey("accent")
+        val sort = stringPreferencesKey("people_order")
+        runBlocking {
+            store.edit {
+                it[theme] = "DARK"
+                it[accent] = "INDIGO"
+                it[sort] = "RECENT"
+            }
+        }
+        compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Simple Dark").assertIsSelected()
+        for (name in listOf("Simple Light", "Simple Midnight", "Firefox", "Ocean", "Space", "Furry")) {
+            compose.onNodeWithText(name).performScrollTo().performClick()
+            compose.waitUntil(5000) {
+                compose.onAllNodes(hasText(name) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        val saved = runBlocking { store.data.first() }
+        assertEquals("FURRY", saved[theme])
+        assertEquals(null, saved[accent])
+        assertEquals("RECENT", saved[sort])
+    }
+
+    @Test
+    fun settingsApplyAcrossTabsAndClearRestoresChosenSort() {
+        val ledger = database.ledger()
+        runBlocking {
+            val alex = ledger.addPerson("Alex")
+            val sam = ledger.addPerson("Sam")
+            ledger.saveExpense("Dinner", 1200, Direction.INCOMING, Split.Equal(listOf(alex)))
+            ledger.saveExpense("Coffee", 200, Direction.OUTGOING, Split.Equal(listOf(sam)))
+        }
+        compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("System").assertIsSelected()
+        compose.onNodeWithText("Ocean").performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodes(hasText("Ocean") and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Transaction order").performScrollTo().performClick()
+        compose.onNodeWithText("Highest amount").performClick()
+        compose.onNodeWithText("People order").performScrollTo().performClick()
+        compose.onNodeWithText("Name Z-A").performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodes(hasText("People order") and hasText("Name Z-A")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Transactions").performClick()
+        compose.onNodeWithText("Clear all").assertDoesNotExist()
+        check(compose.onNodeWithText("Dinner").fetchSemanticsNode().boundsInRoot.top <
+            compose.onNodeWithText("Coffee").fetchSemanticsNode().boundsInRoot.top)
+        compose.onNodeWithText("People").performClick()
+        compose.onNodeWithContentDescription("Sort people").performClick()
+        compose.onNodeWithText("Name A-Z").performClick()
+        compose.onNodeWithText("Clear all").performClick()
+        check(compose.onNodeWithText("Sam").fetchSemanticsNode().boundsInRoot.top <
+            compose.onNodeWithText("Alex").fetchSemanticsNode().boundsInRoot.top)
+        compose.onNodeWithText("Clear all").assertDoesNotExist()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Ocean").performScrollTo().assertIsSelected()
+    }
+
+    @Test
     fun peopleSearchIncludesArchivedMatchesAndRetainsControls() {
         val ledger = database.ledger()
         runBlocking {
             ledger.addPerson("Alex")
             ledger.archivePerson(ledger.addPerson("Ali"))
         }
-        val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
         awaitText("Overview")
         compose.onNodeWithText("People").performClick()
@@ -75,7 +161,6 @@ class LedgerUiTest {
             ledger.saveExpense("Dinner", 1200, Direction.INCOMING, Split.Equal(listOf(alex, sam)))
             ledger.saveExpense("Coffee", 200, Direction.OUTGOING, Split.Equal(listOf(alex)))
         }
-        val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
         awaitText("Overview")
         compose.onNodeWithText("Transactions").performClick()
@@ -112,7 +197,6 @@ class LedgerUiTest {
             ledger.saveExpense("Dinner", 1200, Direction.INCOMING, Split.Equal(listOf(alex, sam)))
             ledger.saveExpense("Coffee", 200, Direction.OUTGOING, Split.Equal(listOf(alex)))
         }
-        val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
         awaitText("2 outstanding")
         compose.onNode(hasText("Alex") and hasText("2 outstanding")).performClick()
@@ -150,7 +234,6 @@ class LedgerUiTest {
 
     @Test
     fun footerCentersAddAndPlacesSettingsAfterPeople() {
-        val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
         awaitText("Overview")
         val add = compose.onNodeWithContentDescription("New transaction")
@@ -181,7 +264,6 @@ class LedgerUiTest {
             ledger.archivePerson(sam)
             ledger.details(id).first()!!
         }
-        val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
         awaitText("Overview")
         compose.onNodeWithText("Transactions").performClick()
@@ -227,7 +309,6 @@ class LedgerUiTest {
             ledger.addPerson("Alex")
             ledger.addPerson("Sam")
         }
-        val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
         awaitText("Overview")
         compose.onNodeWithContentDescription("New transaction").performClick()
@@ -251,7 +332,6 @@ class LedgerUiTest {
 
     @Test
     fun recordAndSettleOutgoingExpense() {
-        val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
         awaitText("Overview")
         compose.onNodeWithText("People").performClick()

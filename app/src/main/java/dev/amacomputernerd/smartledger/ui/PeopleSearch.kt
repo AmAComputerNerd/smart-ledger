@@ -53,7 +53,8 @@ internal data class PeopleFilters(
 }
 
 @Composable
-internal fun PeopleSearch(filters: PeopleFilters, update: (PeopleFilters) -> Unit) {
+internal fun PeopleSearch(filters: PeopleFilters, defaultOrder: PeopleOrder, update: (PeopleFilters) -> Unit) {
+    val defaults = PeopleFilters(order = defaultOrder)
     var sorting by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -83,11 +84,11 @@ internal fun PeopleSearch(filters: PeopleFilters, update: (PeopleFilters) -> Uni
                     label = { Text(option.label) })
             }
         }
-        if (filters != PeopleFilters()) {
+        if (filters != defaults) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(filters.order.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton({ update(PeopleFilters()) }) { Text("Clear all") }
+                TextButton({ update(defaults) }) { Text("Clear all") }
             }
         }
     }

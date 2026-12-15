@@ -26,14 +26,17 @@ import java.time.format.DateTimeFormatter
 internal fun TransactionSearch(
     filters: TransactionFilters,
     names: Map<Long, String>,
+    defaultOrder: SortOrder,
     update: (TransactionFilters) -> Unit
 ) {
+    val defaults = TransactionFilters(order = defaultOrder)
+    val count = filters.count(defaultOrder)
     val focus = LocalFocusManager.current
     var draft by rememberSaveable { mutableStateOf<TransactionFilters?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SearchField("Search transactions", filters.query) { update(filters.copy(query = it)) }
-            BadgedBox(badge = { if (filters.count > 0) Badge { Text(filters.count.toString()) } }) {
+            BadgedBox(badge = { if (count > 0) Badge { Text(count.toString()) } }) {
                 FilledTonalIconButton({ focus.clearFocus(); draft = filters }, Modifier.size(48.dp)) {
                     Icon(painterResource(R.drawable.ic_filters), "Filters")
                 }
@@ -44,8 +47,8 @@ internal fun TransactionSearch(
                 FilterChip(filters.payment == status, { update(filters.copy(payment = status)) },
                     label = { Text(status.label) })
             }
-            if (filters.count > 0 || filters.query.isNotEmpty()) {
-                TextButton({ update(TransactionFilters()) }) { Text("Clear all") }
+            if (count > 0 || filters.query.isNotEmpty()) {
+                TextButton({ update(defaults) }) { Text("Clear all") }
             }
         }
     }
@@ -56,7 +59,7 @@ internal fun TransactionSearch(
             onDismissRequest = { draft = null },
             sheetState = sheet
         ) {
-            FilterForm(current, names, change = { draft = it }, apply = {
+            FilterForm(current, names, defaults, change = { draft = it }, apply = {
                 focus.clearFocus()
                 update(current)
                 scope.launch {
@@ -72,13 +75,14 @@ internal fun TransactionSearch(
 private fun FilterForm(
     filters: TransactionFilters,
     names: Map<Long, String>,
+    defaults: TransactionFilters,
     change: (TransactionFilters) -> Unit,
     apply: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).imePadding()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Filters", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton({ change(TransactionFilters()) }) { Text("Clear all") }
+            TextButton({ change(defaults) }) { Text("Clear all") }
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             Choices("Direction", listOf(null) + Direction.entries, filters.direction, {

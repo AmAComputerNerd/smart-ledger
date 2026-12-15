@@ -1,5 +1,6 @@
 package dev.amacomputernerd.smartledger.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -18,6 +19,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.ExperimentalTextApi
@@ -25,6 +28,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import dev.amacomputernerd.smartledger.R
 import dev.amacomputernerd.smartledger.data.Overview
 
@@ -72,10 +76,57 @@ private val ledgerType = Typography(
     labelSmall = type(11, 16, FontWeight.SemiBold)
 )
 
+private val midnight = night.copy(
+    background = Color.Black, surface = Color(0xFF0C0C11),
+    surfaceDim = Color.Black, surfaceBright = Color(0xFF27272F),
+    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF08080B),
+    surfaceContainer = Color(0xFF111116), surfaceContainerHigh = Color(0xFF17171E),
+    surfaceContainerHighest = Color(0xFF212128), surfaceVariant = Color(0xFF212128),
+    outlineVariant = Color(0xFF30303A)
+)
+
+private fun ColorScheme.tinted(primary: Color, highlight: Color = primary): ColorScheme {
+    val container = lerp(surface, highlight, 0.16f)
+    val foreground = lerp(highlight, onSurface, 0.3f)
+    return copy(
+        primary = primary, surfaceTint = primary,
+        primaryContainer = container, onPrimaryContainer = foreground,
+        secondaryContainer = container, onSecondaryContainer = foreground
+    )
+}
+
+internal enum class ThemePreset(val label: String, private val palette: ColorScheme? = null) {
+    SYSTEM("System"),
+    SIMPLE_LIGHT("Simple Light", day),
+    SIMPLE_DARK("Simple Dark", night),
+    SIMPLE_MIDNIGHT("Simple Midnight", midnight),
+    FIREFOX("Firefox", day.tinted(Color(0xFFC44800), Color(0xFFFF7900))),
+    OCEAN("Ocean", night.tinted(Color(0xFF79CAFF), Color(0xFF42A5FF))),
+    SPACE("Space", midnight.tinted(Color(0xFFCA9AFF), Color(0xFFAC67FF))),
+    FURRY("Furry", night.copy(
+        background = Color(0xFF210F2C), surface = Color(0xFF351B40),
+        surfaceContainer = Color(0xFF422350), surfaceContainerHigh = Color(0xFF4A2755),
+        onSurfaceVariant = Color(0xFFE4C9E9), outlineVariant = Color(0xFF68446E),
+        onPrimary = Color(0xFF420B38)
+    ).tinted(Color(0xFFFF91CD), Color(0xFF60F1E2)));
+
+    fun colors(systemDark: Boolean): ColorScheme = palette ?: if (systemDark) night else day
+}
+
 @Composable
-internal fun LedgerTheme(content: @Composable () -> Unit) {
+internal fun LedgerTheme(settings: LedgerSettings, content: @Composable () -> Unit) {
+    val colors = settings.theme.colors(isSystemInDarkTheme())
+    val dark = colors.background.luminance() < 0.5f
+    val window = LocalActivity.current?.window
+    SideEffect {
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+        }
+    }
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) night else day,
+        colorScheme = colors,
         typography = ledgerType,
         shapes = Shapes(
             extraSmall = RoundedCornerShape(12.dp), small = RoundedCornerShape(14.dp),
@@ -109,13 +160,15 @@ internal fun Avatar(name: String) {
 
 @Composable
 internal fun BalancePanel(content: @Composable ColumnScope.() -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
     Surface(
         shape = MaterialTheme.shapes.extraLarge, color = Color(0xFF202254), contentColor = Color.White,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
     ) {
         Column(
             Modifier.fillMaxWidth().drawWithCache {
-                val wash = Brush.linearGradient(listOf(Color(0xFF151B42), Color(0xFF373689), Color(0xFF5147C4)))
+                val ink = Color(0xFF151B42)
+                val wash = Brush.linearGradient(listOf(ink, lerp(ink, accent, 0.42f), lerp(ink, accent, 0.68f)))
                 val center = Offset(size.width * 1.03f, -size.height * 0.12f)
                 val line = Stroke(1.dp.toPx())
                 onDrawBehind {

@@ -4,6 +4,9 @@ import android.database.sqlite.SQLiteException
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.amacomputernerd.smartledger.data.ExpenseDetails
@@ -11,13 +14,39 @@ import dev.amacomputernerd.smartledger.data.LedgerDatabase
 import dev.amacomputernerd.smartledger.data.Person
 import dev.amacomputernerd.smartledger.domain.Direction
 import dev.amacomputernerd.smartledger.domain.Split
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.io.IOException
 
-class LedgerViewModel(private val database: LedgerDatabase) : ViewModel() {
+class LedgerViewModel(
+    private val database: LedgerDatabase,
+    private val store: DataStore<Preferences>
+) : ViewModel() {
     private val dao = database.ledger()
     val balances = dao.balances()
     val overview = dao.overview()
     val history = dao.history()
+    internal val settings = store.data.map { LedgerSettings.read(it) }.retryWhen { failure, attempt ->
+        if (failure !is IOException) return@retryWhen false
+        if (attempt == 0L) {
+            error = "Could not load settings. Using defaults while retrying: ${failure.message}"
+            emit(LedgerSettings())
+        }
+        delay(5000)
+        true
+    }
+
+    internal fun updateSettings(change: LedgerSettings.() -> LedgerSettings) {
+        viewModelScope.launch {
+            try {
+                store.edit { LedgerSettings.read(it).change().writeTo(it) }
+            } catch (failure: IOException) {
+                error = "Could not save settings: ${failure.message}"
+            }
+        }
+    }
 
     var editing by mutableStateOf(false)
         private set
