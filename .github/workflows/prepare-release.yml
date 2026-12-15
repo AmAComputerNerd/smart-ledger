@@ -20,6 +20,13 @@ on:
         description: Include maintenance changes in the notes
         type: boolean
         default: true
+      supersede_previous:
+        description: Supersede previous release
+        type: boolean
+        default: false
+      supersede_reason:
+        description: Reason for superseding (required if checked, shown publicly)
+        type: string
 
 permissions:
   contents: write
@@ -42,6 +49,8 @@ jobs:
           PUBLICATION: ${{ inputs.publication }}
           INTRODUCTION: ${{ inputs.introduction }}
           INCLUDE_MAINTENANCE: ${{ inputs.include_maintenance }}
+          SUPERSEDE_PREVIOUS: ${{ inputs.supersede_previous }}
+          SUPERSEDE_REASON: ${{ inputs.supersede_reason }}
         run: |
           open=$(gh pr list --base main --json headRefName --jq '.[].headRefName | select(startswith("release/v"))')
           if [[ -n "$open" ]]; then

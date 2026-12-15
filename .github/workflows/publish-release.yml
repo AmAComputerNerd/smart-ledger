@@ -26,6 +26,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       sha: ${{ steps.version.outputs.sha }}
       publication: ${{ steps.version.outputs.publication }}
+      supersede: ${{ steps.version.outputs.supersede }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -77,6 +78,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "publication=$(jq -r .publication .github/release.json)" >> "$GITHUB_OUTPUT"
+          echo "supersede=$(jq 'has("supersede")' .github/release.json)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/android
       - run: ./gradlew :app:test :app:lintDebug :app:assembleRelease --stacktrace
       - name: Stage unsigned APK
@@ -160,3 +162,13 @@ jobs:
           apk="SmartLedger-$TAG.apk"
           gh release create "$TAG" "$apk" "$apk.sha256" "${flags[@]}" --repo "$GITHUB_REPOSITORY" \
             --target "$MERGE_SHA" --title "SmartLedger $TAG" --notes-file notes.md
+
+  # Releases created with GITHUB_TOKEN don't trigger the release.published event.
+  supersede:
+    needs: [build, publish]
+    if: needs.build.outputs.publication == 'publish' && needs.build.outputs.supersede == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/supersede-release.yml
+    with:
+      tag: ${{ needs.build.outputs.tag }}
