@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.amacomputernerd.smartledger.R
 import dev.amacomputernerd.smartledger.domain.Direction
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -64,13 +65,19 @@ internal fun TransactionSearch(
         }
     }
     draft?.let { current ->
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val scope = rememberCoroutineScope()
         ModalBottomSheet(
             onDismissRequest = { draft = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            sheetState = sheet
         ) {
             FilterForm(current, names, change = { draft = it }, apply = {
+                focus.clearFocus()
                 update(current)
-                draft = null
+                scope.launch {
+                    sheet.hide()
+                    if (!sheet.isVisible) draft = null
+                }
             })
         }
     }

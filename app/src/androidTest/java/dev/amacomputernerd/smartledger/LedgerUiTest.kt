@@ -56,7 +56,10 @@ class LedgerUiTest {
         compose.onNodeWithContentDescription("Filters").performClick()
         compose.onNodeWithText("Incoming").performClick()
         compose.onNodeWithText("Apply filters").performClick()
+        compose.onNodeWithText("Apply filters").assertDoesNotExist()
+        compose.onNodeWithText("Built by AmAComputerNerd").assertIsDisplayed()
         compose.onNodeWithText("Dinner").performClick()
+        compose.onNodeWithText("Built by AmAComputerNerd").assertDoesNotExist()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Home").performClick()
         compose.onNodeWithText("Transactions").performClick()
@@ -129,8 +132,10 @@ class LedgerUiTest {
         check(people.right <= settings.fetchSemanticsNode().boundsInRoot.left)
         settings.performClick()
         compose.onNodeWithText("Appearance").assertIsDisplayed()
+        compose.onNodeWithText("Built by AmAComputerNerd").assertIsDisplayed()
         add.performClick()
         compose.onNodeWithText("New transaction").assertIsDisplayed()
+        compose.onNodeWithText("Built by AmAComputerNerd").assertDoesNotExist()
     }
 
     @Test

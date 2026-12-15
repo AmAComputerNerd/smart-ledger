@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">SmartLedger</string>
+    <string name="author_credit">Built by AmAComputerNerd</string>
 </resources>
