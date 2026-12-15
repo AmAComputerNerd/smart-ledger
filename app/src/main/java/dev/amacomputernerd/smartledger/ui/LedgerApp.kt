@@ -1,7 +1,11 @@
 package dev.amacomputernerd.smartledger.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,7 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,7 +37,7 @@ import dev.amacomputernerd.smartledger.data.Overview
 import dev.amacomputernerd.smartledger.data.PersonBalance
 import dev.amacomputernerd.smartledger.data.Share
 import dev.amacomputernerd.smartledger.domain.Direction
-import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -45,26 +49,28 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Default.Settings)
 }
 
-private val light = lightColorScheme(
-    primary = Color(0xFF4F46E5), background = Color(0xFFF7F8FA),
-    surface = Color.White, secondary = Color(0xFF047857), error = Color(0xFFB91C1C)
-)
-private val dark = darkColorScheme(
-    primary = Color(0xFFA5B4FC), background = Color(0xFF101216),
-    surface = Color(0xFF1B1E24), secondary = Color(0xFF6EE7B7), error = Color(0xFFFCA5A5)
-)
-
 @Composable
 fun LedgerApp(model: LedgerViewModel) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light) {
-        val balances by model.balances.collectAsStateWithLifecycle(emptyList())
+    LedgerTheme {
+        val loadedBalances by model.balances.collectAsStateWithLifecycle(null)
+        val loadedHistory by model.history.collectAsStateWithLifecycle(null)
+        val loadedOverview by model.overview.collectAsStateWithLifecycle(null)
+        val balances = loadedBalances
+        val history = loadedHistory
+        val overview = loadedOverview
+        if (balances == null || history == null || overview == null) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            return@LedgerTheme
+        }
         val active = balances.filterNot { it.person.isArchived }
         val screens = rememberSaveableStateHolder()
         if (model.editing) {
             val participants = model.original?.shares.orEmpty().map { it.personId }.toSet()
             ExpenseEditor(model, balances.filter { !it.person.isArchived || it.person.id in participants })
         } else {
-            screens.SaveableStateProvider("dashboard") { Dashboard(model, balances, active) }
+            screens.SaveableStateProvider("dashboard") { Dashboard(model, balances, active, history, overview) }
         }
         val person = model.renaming
         if (model.addingPerson || person != null) {
@@ -95,11 +101,16 @@ fun LedgerApp(model: LedgerViewModel) {
 }
 
 @Composable
-private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, active: List<PersonBalance>) {
-    val history by model.history.collectAsStateWithLifecycle(emptyList())
-    val overview by model.overview.collectAsStateWithLifecycle(Overview(0, 0))
+private fun Dashboard(
+    model: LedgerViewModel,
+    balances: List<PersonBalance>,
+    active: List<PersonBalance>,
+    history: List<ExpenseDetails>,
+    overview: Overview
+) {
     val names = balances.associate { it.person.id to it.person.name }
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var filters by rememberSaveable { mutableStateOf(TransactionFilters()) }
     var selected by rememberSaveable { mutableStateOf<Long?>(null) }
     var personId by rememberSaveable { mutableStateOf<Long?>(null) }
     val personList = key(personId) { rememberLazyListState() }
@@ -117,10 +128,20 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
         return
     }
     BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
+    val list = lists[tab.ordinal]
+    val title = if (tab == Tab.HOME) "Overview" else tab.label
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
+    val transactions = if (tab == Tab.TRANSACTIONS) {
+        remember(history, names, filters, zone, today) { filters.results(history, names, zone, today) }
+    } else emptyList()
+    val compactTitle by remember(list) {
+        derivedStateOf { list.firstVisibleItemIndex > 0 && list.lastScrolledBackward }
+    }
 
     Scaffold(
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                 Tab.entries.forEach { page ->
                     if (page == Tab.PEOPLE) {
                         FloatingActionButton(
@@ -131,27 +152,41 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
                     }
                     NavigationBarItem(
                         selected = tab == page, onClick = { tab = page },
-                        icon = { Icon(page.icon, null) }, label = { Text(page.label) }
+                        icon = { Icon(page.icon, null) },
+                        label = { Text(page.label, style = MaterialTheme.typography.labelSmall) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                        )
                     )
                 }
             }
         }
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            state = lists[tab.ordinal],
+            modifier = Modifier.fillMaxSize().padding(padding).screenEntrance(tab),
+            state = list,
             contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (tab == Tab.HOME) "Overview" else tab.label,
+                        title,
                         Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold
                     )
                     if (tab == Tab.PEOPLE) {
-                        TextButton({ model.addingPerson = true }) { Text("Add person") }
+                        FilledTonalButton({ model.addingPerson = true }) { Text("Add person") }
+                    }
+                }
+            }
+            if (tab == Tab.TRANSACTIONS) {
+                item(key = "search") {
+                    TransactionSearch(filters, names) {
+                        filters = it
+                        list.requestScrollToItem(0)
                     }
                 }
             }
@@ -170,18 +205,23 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
             if (tab == Tab.SETTINGS) {
                 item {
                     ListItem(
+                        modifier = Modifier.clip(MaterialTheme.shapes.large),
+                        leadingContent = { Icon(Icons.Default.Settings, null, tint = MaterialTheme.colorScheme.primary) },
                         headlineContent = { Text("Appearance") },
                         supportingContent = { Text("Follows system theme") }
                     )
                 }
                 item {
                     ListItem(
+                        modifier = Modifier.clip(MaterialTheme.shapes.large),
+                        leadingContent = { Text("AUD", color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelLarge) },
                         headlineContent = { Text("Currency") },
                         supportingContent = { Text("Australian dollar (AUD)") }
                     )
                 }
             } else if (tab == Tab.PEOPLE) {
-                if (active.isEmpty()) item { Text("Add someone to start tracking expenses.") }
+                if (active.isEmpty()) item { EmptyLedger(Icons.Default.Person, "Add someone to start tracking expenses.") }
                 items(active) { row ->
                     PersonRow(row, onClick = { personId = row.person.id }) {
                         if (row.outstandingCount == 0) {
@@ -201,19 +241,50 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
                     }
                 }
             } else {
-                if (history.isEmpty()) item { Text("Tap + to record your first transaction.") }
-                val entries = if (tab == Tab.HOME) history.take(5) else history
-                entries.groupBy {
-                    Instant.ofEpochMilli(it.expense.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
-                }.forEach { (date, expenses) ->
-                    item { Text(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))) }
+                if (history.isEmpty()) item {
+                    EmptyLedger(Icons.AutoMirrored.Filled.List, "Tap + to record your first transaction.")
+                }
+                val entries = if (tab == Tab.HOME) history.take(5) else transactions
+                if (history.isNotEmpty() && entries.isEmpty()) item {
+                    EmptyLedger(Icons.AutoMirrored.Filled.List, "No matching transactions.")
+                }
+                val byAmount = tab == Tab.TRANSACTIONS && filters.byAmount
+                val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+                entries.groupBy { if (byAmount) null else it.date(zone) }.forEach { (date, expenses) ->
+                    if (date != null) item {
+                        Text(date.format(formatter),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelLarge)
+                    }
                     items(expenses, key = { it.expense.id }) { entry ->
-                        TransactionRow(entry, entry.shares.joinToString { names[it.personId] ?: "..." }) {
+                        val participants = entry.shares.joinToString { names[it.personId] ?: "..." }
+                        val subtitle = if (byAmount) "${entry.date(zone).format(formatter)} · $participants" else participants
+                        TransactionRow(entry, subtitle) {
                             selected = entry.expense.id
                         }
                     }
                 }
             }
+        }
+        AnimatedVisibility(
+            visible = compactTitle, modifier = Modifier.padding(padding),
+            enter = fadeIn() + slideInVertically(), exit = fadeOut() + slideOutVertically()
+        ) {
+            Surface(Modifier.fillMaxWidth(), shadowElevation = 2.dp) {
+                Text(title, Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyLedger(icon: ImageVector, message: String) {
+    Surface(shape = MaterialTheme.shapes.large) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(icon, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(message, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -264,52 +335,10 @@ internal fun Heading(title: String) {
 }
 
 @Composable
-private fun Balance(cents: Long, large: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
-    Text(
-        (if (cents > 0) "+" else "") + money(cents),
-        color = when {
-            cents > 0 -> colors.secondary
-            cents < 0 -> colors.error
-            else -> colors.onSurface
-        },
-        style = if (large) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold
-    )
-}
-
-@Composable
-internal fun Summary(totals: Overview) {
-    Surface(shape = MaterialTheme.shapes.extraLarge) {
-        Column(Modifier.fillMaxWidth().padding(20.dp)) {
-            Text("Net balance")
-            Balance(totals.netCents, large = true)
-            HorizontalDivider(Modifier.padding(vertical = 16.dp))
-            Row {
-                Column(Modifier.weight(1f)) {
-                    Text("Owed to you")
-                    Balance(totals.owedToMeCents)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("You owe")
-                    Balance(-totals.iOweCents)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun PersonRow(row: PersonBalance, onClick: () -> Unit, action: @Composable () -> Unit = {}) {
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
-        leadingContent = {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    Text(row.person.name.take(1).uppercase())
-                }
-            }
-        },
+        modifier = Modifier.clip(MaterialTheme.shapes.large).clickable(onClick = onClick),
+        leadingContent = { Avatar(row.person.name) },
         headlineContent = { Text(row.person.name) },
         supportingContent = { Text("${row.outstandingCount} outstanding") },
         trailingContent = {
@@ -348,7 +377,7 @@ private fun TransactionDetails(
         )
     }
     Scaffold { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).screenEntrance()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -358,10 +387,17 @@ private fun TransactionDetails(
                 TextButton({ model.openEditor(entry) }, enabled = !model.saving) { Text("Edit") }
             }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
-                Text(entry.expense.description, style = MaterialTheme.typography.headlineSmall)
-                Balance(entry.signedAmount, large = true)
-                Text(if (entry.expense.direction == Direction.INCOMING) "They owe me" else "I owe them")
-                Text("Outstanding: ${money(entry.outstandingCents)}")
+                BalancePanel {
+                    Text(entry.expense.description, style = MaterialTheme.typography.headlineSmall)
+                    Balance(entry.signedAmount, large = true, inverted = true)
+                    Text(if (entry.expense.direction == Direction.INCOMING) "They owe me" else "I owe them")
+                    Text("Outstanding: ${money(entry.outstandingCents)}")
+                    LinearProgressIndicator(
+                        progress = { 1f - entry.outstandingCents.toFloat() / entry.expense.amountCents },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        color = LocalContentColor.current, trackColor = LocalContentColor.current.copy(alpha = 0.24f)
+                    )
+                }
                 Heading("Participants")
                 entry.shares.forEach { share ->
                     HorizontalDivider(Modifier.padding(vertical = 12.dp))

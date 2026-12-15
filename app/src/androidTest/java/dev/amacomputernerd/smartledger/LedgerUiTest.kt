@@ -13,23 +13,59 @@ import dev.amacomputernerd.smartledger.ui.LedgerViewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.After
+import org.junit.rules.ExternalResource
 import org.junit.Rule
 import org.junit.Test
 
 class LedgerUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule(order = 1) val compose = createComposeRule()
     private val database = Room.inMemoryDatabaseBuilder(
         InstrumentationRegistry.getInstrumentation().targetContext, LedgerDatabase::class.java
     ).build()
 
-    @After
-    fun close() = database.close()
+    @get:Rule(order = 0)
+    val databaseLifetime = object : ExternalResource() {
+        override fun after() = database.close()
+    }
 
     private fun awaitText(text: String) {
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun transactionSearchCombinesFiltersAndSurvivesNavigation() {
+        val ledger = database.ledger()
+        runBlocking {
+            val alex = ledger.addPerson("Alex")
+            val sam = ledger.addPerson("Sam")
+            ledger.saveExpense("Dinner", 1200, Direction.INCOMING, Split.Equal(listOf(alex, sam)))
+            ledger.saveExpense("Coffee", 200, Direction.OUTGOING, Split.Equal(listOf(alex)))
+        }
+        val model = LedgerViewModel(database)
+        compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
+        compose.onNodeWithText("Transactions").performClick()
+        compose.onNodeWithText("Search transactions").performTextInput("sam")
+        compose.onNodeWithText("Coffee").assertDoesNotExist()
+        compose.onNodeWithText("Search transactions").performImeAction()
+        compose.onNodeWithText("Paid").performClick()
+        compose.onNodeWithText("No matching transactions.").assertExists()
+        compose.onNodeWithText("Outstanding").performClick()
+        compose.onNodeWithContentDescription("Filters").performClick()
+        compose.onNodeWithText("Incoming").performClick()
+        compose.onNodeWithText("Apply filters").performClick()
+        compose.onNodeWithText("Dinner").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("Transactions").performClick()
+        compose.onNodeWithText("Search transactions").assert(hasText("sam"))
+        compose.onNodeWithText("Outstanding").assertIsSelected()
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNodeWithText("Coffee").assertDoesNotExist()
+        compose.onNodeWithText("Clear all").performClick()
+        compose.onNodeWithText("Coffee").assertExists()
     }
 
     @Test
@@ -81,6 +117,7 @@ class LedgerUiTest {
     fun footerCentersAddAndPlacesSettingsAfterPeople() {
         val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
         val add = compose.onNodeWithContentDescription("New transaction")
         add.assertWidthIsEqualTo(56.dp)
         val center = add.fetchSemanticsNode().boundsInRoot.center
@@ -109,6 +146,7 @@ class LedgerUiTest {
         }
         val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
         compose.onNodeWithText("Transactions").performClick()
         awaitText("Dinner")
         compose.onNodeWithText("1 of 2 paid").assertIsDisplayed()
@@ -154,6 +192,7 @@ class LedgerUiTest {
         }
         val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
         compose.onNodeWithContentDescription("New transaction").performClick()
         compose.onNodeWithText("Amount").performTextInput("10.01")
         compose.onNodeWithText("Description").performTextInput("Dinner")
@@ -177,6 +216,7 @@ class LedgerUiTest {
     fun recordAndSettleOutgoingExpense() {
         val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
         compose.onNodeWithText("People").performClick()
         compose.onNodeWithText("Add person").performClick()
         compose.onNodeWithText("Name").performTextInput("Alex")

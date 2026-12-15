@@ -45,7 +45,7 @@ internal fun PersonDetails(
     var confirming by rememberSaveable(person.id) { mutableStateOf(false) }
     BackHandler(onBack = onBack)
     Scaffold { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).screenEntrance()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -78,7 +78,10 @@ internal fun PersonDetails(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Text(person.name, style = MaterialTheme.typography.headlineMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Avatar(person.name)
+                        Text(person.name, style = MaterialTheme.typography.headlineMedium)
+                    }
                     if (person.isArchived) Text("Archived")
                 }
                 item { Summary(Overview(row.owedToMeCents, row.iOweCents)) }

@@ -1,6 +1,8 @@
 package dev.amacomputernerd.smartledger.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -13,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -94,18 +97,21 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
         }
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).screenEntrance()
                 .verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FilterChip(direction == Direction.INCOMING, { direction = Direction.INCOMING },
-                    label = { Text("They owe me") }, enabled = paid.isEmpty())
-                FilterChip(direction == Direction.OUTGOING, { direction = Direction.OUTGOING },
-                    label = { Text("I owe them") }, enabled = paid.isEmpty())
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                Direction.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = direction == option, onClick = { direction = option },
+                        shape = SegmentedButtonDefaults.itemShape(index, Direction.entries.size),
+                        enabled = paid.isEmpty()
+                    ) { Text(if (option == Direction.INCOMING) "They owe me" else "I owe them") }
+                }
             }
             if (paid.isNotEmpty()) Text("Undo payments in transaction details to change direction or paid shares.")
-            AmountField("Amount", amount) { amount = it }
+            AmountField("Amount", amount, prominent = true) { amount = it }
             OutlinedTextField(
                 description, { description = it }, Modifier.fillMaxWidth(),
                 label = { Text("Description") }, singleLine = true
@@ -125,10 +131,15 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
                 val person = row.person
                 val id = person.id
                 val checked = id in selected
+                val background by animateColorAsState(
+                    if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    label = "Participant selection"
+                )
                 Row(
-                    Modifier.fillMaxWidth().toggleable(checked, enabled = id !in paid, role = Role.Checkbox) {
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(background)
+                        .toggleable(checked, enabled = id !in paid, role = Role.Checkbox) {
                         selected = if (it) selected + id else selected - id
-                    }.heightIn(min = 48.dp),
+                    }.heightIn(min = 56.dp).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(checked, onCheckedChange = null, enabled = id !in paid)
@@ -159,11 +170,13 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
 }
 
 @Composable
-private fun AmountField(label: String, value: String, change: (String) -> Unit) {
+private fun AmountField(label: String, value: String, prominent: Boolean = false, change: (String) -> Unit) {
     val invalid = value.isNotEmpty() && value.toCents() == null
     OutlinedTextField(
         value, change, Modifier.fillMaxWidth(),
         label = { Text(label) }, prefix = { Text("AUD $") },
+        textStyle = if (prominent) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.bodyLarge,
+        shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true, isError = invalid,
         supportingText = if (invalid) {
