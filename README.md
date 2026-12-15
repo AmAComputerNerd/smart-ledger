@@ -68,13 +68,30 @@ SmartLedger is a single Android module. [Compose screens](app/src/main/java/dev/
 
 See [AGENTS.md](AGENTS.md) for project conventions and the rules behind balances and settlements.
 
+## Pull requests and CI
+
+Use [Conventional Commits](https://www.conventionalcommits.org/) for PR titles: `feat: add saved groups`, `fix(ui): correct the outstanding total` or `feat!: change the backup format`. The accepted types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` and `revert`. Squash merging uses the PR title as the commit subject.
+
+Use the same set of types for source branches: `feat/add-groups`, `ci/release-workflow` or `revert/remove-filter`. Use lowercase letters, digits and single hyphens after the slash. The branch and title types can differ. Release automation uses `release/v1.0.0` with `chore(release): v1.0.0`. Dependabot's `dependabot/` branches are exempt from the branch format.
+
+**PR title** and **Branch name** check pull requests, including title edits. **Unit tests and lint** runs `./gradlew :app:test :app:lintDebug` on PRs and pushes to `main`. Room and Compose instrumentation tests still require a disposable Android device. To block merges on failure, require all three checks in the `main` ruleset after their first run.
+
+## Publishing a signed APK
+
+### Release process
+
+1. Run **Actions → Prepare release → Run workflow** on `main`. Select `initial` for **1.0.0**. Afterwards choose `patch`, `minor` or `major` (from 1.0.0: 1.0.1, 1.1.0 or 2.0.0). PR titles do not choose the bump.
+2. Review the `release/vX.Y.Z` PR. It updates `gradle.properties` and increments Android's version code, including for the initial release. If prompted, select **Approve workflows to run** for the bot-created PR.
+3. Squash merge the PR to publish. **Publish release** checks the merged version, runs tests and lint, and builds the APK. A separate job signs and verifies it, then publishes `SmartLedger-vX.Y.Z.apk` on the GitHub Release tagged at the exact merge commit.
+
+The PR previews the notes. Final notes include each squash or direct commit since the previous version tag (all history for the first release), excluding the release bump itself. If publishing fails, fix the cause and rerun **Publish release** for that merge rather than bumping again.
+
 ## Deferred features
 
 - **Transactions:** Payment reminders, partial repayments, recurring transactions, undo
 - **Data and privacy:** Backup and restore, CSV export, biometric lock
 - **Tracking:** Multiple currencies, receipts, categories, analytics
 - **Appearance and access:** Widgets, extended themes, About and splash screens
-- **Release:** Release preparation
 
 ## Credits
 

@@ -1,0 +1,84 @@
+name: Publish release
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: >-
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'release/v')
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check merged version and generate final notes
+        id: version
+        run: |
+          tag=$(python3 .github/release.py publish "$GITHUB_HEAD_REF")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/android
+      - run: ./gradlew :app:test :app:lintDebug :app:assembleRelease --stacktrace
+      - name: Stage unsigned APK
+        run: cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned.apk"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-inputs
+          path: |
+            ${{ runner.temp }}/unsigned.apk
+            ${{ runner.temp }}/notes.md
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-inputs
+      - name: Install APK signing tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
+      - name: Sign and verify APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -eu
+          : "${KEYSTORE_BASE64:?}" "${KEYSTORE_PASSWORD:?}" "${KEY_ALIAS:?}" "${KEY_PASSWORD:?}"
+          umask 077
+          store="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$store"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="SmartLedger-$TAG.apk"
+          "$tools/zipalign" -c -P 16 4 unsigned.apk
+          "$tools/apksigner" sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" unsigned.apk
+          "$tools/apksigner" verify --verbose "$apk"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          gh release create "$TAG" "SmartLedger-$TAG.apk" --repo "$GITHUB_REPOSITORY" \
+            --target "$MERGE_SHA" --title "SmartLedger $TAG" --notes-file notes.md

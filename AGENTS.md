@@ -37,7 +37,7 @@ Use the Gradle wrapper, Kotlin DSL and `gradle/libs.versions.toml`. The daemon u
 - Keep Room as the ledger source of truth. Observe flows with lifecycle-aware Compose APIs and route mutations through `LedgerViewModel`. Surface write failures to the user.
 - Use the existing Material 3 theme presets and shared components. Check contrast in light, dark and true-black themes. Keep the credit/version header and centred add button on main tabs only. Payment badges belong beneath right-aligned amounts.
 - Preserve tab scroll positions, searches and filters when opening details. **Clear all** restores the user's saved sort order. Home should still show recent activity regardless of the Transactions sort order.
-- Use `Major.Minor.Patch` for `versionName` and increase `versionCode` for each release. The header reads `BuildConfig.VERSION_NAME`; don't hardcode a second version. Leave version changes to release work.
+- Use Conventional Commits PR titles and `type/kebab-case` branch names. Both use `CONVENTIONAL_TYPES` in `.github/workflows/ci.yml`. Run **Prepare release** on `main` for `Major.Minor.Patch` bumps; `.github/release.py` updates `smartLedgerVersionName` and `smartLedgerVersionCode` in `gradle.properties`. The header reads `BuildConfig.VERSION_NAME`; don't hardcode a second version. Reserve `release/vX.Y.Z` branches for publishing.
 
 ## Verify changes
 

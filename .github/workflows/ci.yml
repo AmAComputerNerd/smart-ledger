@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CONVENTIONAL_TYPES: 'feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+
+jobs:
+  title:
+    name: PR title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Conventional Commits format
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern="^(${CONVENTIONAL_TYPES})"'(\([[:alnum:]_./-]+\))?!?: [^[:space:]].*$'
+          if [[ ! "$TITLE" =~ $pattern ]]; then
+            echo "::error::Use a Conventional Commits title, e.g. feat: add groups, fix(ui): correct totals, or chore(release): v1.0.0"
+            exit 1
+          fi
+
+  branch:
+    name: Branch name
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check source branch format
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          if [[ "$AUTHOR" == 'dependabot[bot]' && "$GITHUB_HEAD_REF" == dependabot/* ]]; then
+            exit 0
+          fi
+          branch="^(${CONVENTIONAL_TYPES})/"'[a-z0-9]+(-[a-z0-9]+)*$'
+          release='^release/v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$'
+          if [[ ! "$GITHUB_HEAD_REF" =~ $branch && ! "$GITHUB_HEAD_REF" =~ $release ]]; then
+            echo "::error::Use type/kebab-case, e.g. feat/add-groups or revert/remove-filter. Releases use release/vX.Y.Z."
+            exit 1
+          fi
+
+  tests:
+    name: Unit tests and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android
+      - run: ./gradlew :app:test :app:lintDebug --stacktrace
