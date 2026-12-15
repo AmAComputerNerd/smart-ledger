@@ -20,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -35,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.amacomputernerd.smartledger.BuildConfig
 import dev.amacomputernerd.smartledger.R
 import dev.amacomputernerd.smartledger.data.ExpenseDetails
 import dev.amacomputernerd.smartledger.data.Overview
@@ -115,6 +118,8 @@ private fun Dashboard(
     val names = balances.associate { it.person.id to it.person.name }
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var filters by rememberSaveable { mutableStateOf(TransactionFilters()) }
+    var peopleFilters by rememberSaveable { mutableStateOf(PeopleFilters()) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<Long?>(null) }
     var personId by rememberSaveable { mutableStateOf<Long?>(null) }
     val personList = key(personId) { rememberLazyListState() }
@@ -139,6 +144,9 @@ private fun Dashboard(
     val transactions = if (tab == Tab.TRANSACTIONS) {
         remember(history, names, filters, zone, today) { filters.results(history, names, zone, today) }
     } else emptyList()
+    val people = if (tab == Tab.PEOPLE) {
+        remember(balances, peopleFilters) { peopleFilters.results(balances) }
+    } else emptyList()
     val compactTitle by remember(list) {
         derivedStateOf { list.firstVisibleItemIndex > 0 && list.lastScrolledBackward }
     }
@@ -158,6 +166,12 @@ private fun Dashboard(
                 )
                 Text(
                     stringResource(R.string.author_credit),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    stringResource(R.string.app_version, BuildConfig.VERSION_NAME),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -244,8 +258,19 @@ private fun Dashboard(
                     )
                 }
             } else if (tab == Tab.PEOPLE) {
-                if (active.isEmpty()) item { EmptyLedger(Icons.Default.Person, "Add someone to start tracking expenses.") }
-                items(active) { row ->
+                item(key = "people-search") {
+                    PeopleSearch(peopleFilters) {
+                        if (it.query != peopleFilters.query) showArchived = it.query.isNotBlank()
+                        peopleFilters = it
+                        list.requestScrollToItem(0)
+                    }
+                }
+                val (archived, current) = people.partition { it.person.isArchived }
+                if (people.isEmpty()) item {
+                    EmptyLedger(Icons.Default.Person, if (balances.isEmpty()) "Add someone to start tracking expenses."
+                        else "No matching people.")
+                }
+                items(current, key = { it.person.id }) { row ->
                     PersonRow(row, onClick = { personId = row.person.id }) {
                         if (row.outstandingCount == 0) {
                             TextButton({ model.archive(row.person.id) }, enabled = !model.saving) {
@@ -254,9 +279,14 @@ private fun Dashboard(
                         }
                     }
                 }
-                val archived = balances.filter { it.person.isArchived }
-                if (archived.isNotEmpty()) item { Heading("Archived") }
-                items(archived) { row ->
+                if (archived.isNotEmpty()) item {
+                    TextButton({ showArchived = !showArchived }, Modifier.fillMaxWidth()) {
+                        Text("Archived (${archived.size})", Modifier.weight(1f))
+                        Icon(if (showArchived) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            if (showArchived) "Collapse archived people" else "Expand archived people")
+                    }
+                }
+                if (showArchived) items(archived, key = { it.person.id }) { row ->
                     PersonRow(row, onClick = { personId = row.person.id }) {
                         TextButton({ model.restore(row.person.id) }, enabled = !model.saving) {
                             Text("Restore")

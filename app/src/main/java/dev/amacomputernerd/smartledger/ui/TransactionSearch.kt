@@ -3,12 +3,8 @@ package dev.amacomputernerd.smartledger.ui
 import android.app.DatePickerDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -17,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.amacomputernerd.smartledger.R
@@ -37,17 +32,7 @@ internal fun TransactionSearch(
     var draft by rememberSaveable { mutableStateOf<TransactionFilters?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
-                value = filters.query, onValueChange = { update(filters.copy(query = it)) },
-                modifier = Modifier.weight(1f), singleLine = true,
-                label = { Text("Search transactions") },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = if (filters.query.isEmpty()) null else {
-                    { IconButton({ update(filters.copy(query = "")) }) { Icon(Icons.Default.Clear, "Clear search") } }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() })
-            )
+            SearchField("Search transactions", filters.query) { update(filters.copy(query = it)) }
             BadgedBox(badge = { if (filters.count > 0) Badge { Text(filters.count.toString()) } }) {
                 FilledTonalIconButton({ focus.clearFocus(); draft = filters }, Modifier.size(48.dp)) {
                     Icon(painterResource(R.drawable.ic_filters), "Filters")

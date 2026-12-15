@@ -35,6 +35,38 @@ class LedgerUiTest {
     }
 
     @Test
+    fun peopleSearchIncludesArchivedMatchesAndRetainsControls() {
+        val ledger = database.ledger()
+        runBlocking {
+            ledger.addPerson("Alex")
+            ledger.archivePerson(ledger.addPerson("Ali"))
+        }
+        val model = LedgerViewModel(database)
+        compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
+        compose.onNodeWithText("People").performClick()
+        compose.onNodeWithText("Ali").assertDoesNotExist()
+        compose.onNodeWithText("Search people").performTextInput("AL")
+        compose.onNodeWithText("Search people").performImeAction()
+        compose.onNodeWithText("Ali").assertExists()
+        compose.onNodeWithContentDescription("Collapse archived people").performClick()
+        compose.onNodeWithText("Ali").assertDoesNotExist()
+        compose.onNodeWithText("Settled").performClick()
+        compose.onNodeWithContentDescription("Sort people").performClick()
+        compose.onNodeWithText("Recently added").performClick()
+        compose.onNodeWithText("Alex").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("People").performClick()
+        compose.onNodeWithText("Search people").assert(hasText("AL"))
+        compose.onNodeWithText("Settled").assertIsSelected()
+        compose.onNodeWithText("Recently added").assertExists()
+        compose.onNodeWithText("Clear all").performClick()
+        compose.onNodeWithText("All").assertIsSelected()
+        compose.onNodeWithText("Recently added").assertDoesNotExist()
+    }
+
+    @Test
     fun transactionSearchCombinesFiltersAndSurvivesNavigation() {
         val ledger = database.ledger()
         runBlocking {
