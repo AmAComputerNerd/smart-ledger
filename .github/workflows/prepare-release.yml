@@ -8,6 +8,18 @@ on:
         type: choice
         required: true
         options: [initial, patch, minor, major]
+      publication:
+        description: Publish after approval or save a draft for review
+        type: choice
+        required: true
+        options: [publish, draft]
+      introduction:
+        description: Optional introduction for the release notes (Markdown)
+        type: string
+      include_maintenance:
+        description: Include maintenance changes in the notes
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -27,6 +39,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUMP: ${{ inputs.bump }}
+          PUBLICATION: ${{ inputs.publication }}
+          INTRODUCTION: ${{ inputs.introduction }}
+          INCLUDE_MAINTENANCE: ${{ inputs.include_maintenance }}
         run: |
           open=$(gh pr list --base main --json headRefName --jq '.[].headRefName | select(startswith("release/v"))')
           if [[ -n "$open" ]]; then
@@ -39,7 +54,7 @@ jobs:
           git switch -c "$branch"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add gradle.properties
+          git add gradle.properties .github/release.json
           git commit -m "$title" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
           git push origin "$branch"
           gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/notes.md"

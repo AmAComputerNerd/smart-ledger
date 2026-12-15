@@ -81,10 +81,16 @@ Use the same set of types for source branches: `feat/add-groups`, `ci/release-wo
 ### Release process
 
 1. Run **Actions → Prepare release → Run workflow** on `main`. Select `initial` for **1.0.0**. Afterwards choose `patch`, `minor` or `major` (from 1.0.0: 1.0.1, 1.1.0 or 2.0.0). PR titles do not choose the bump.
-2. Review the `release/vX.Y.Z` PR. It updates `gradle.properties` and increments Android's version code, including for the initial release. If prompted, select **Approve workflows to run** for the bot-created PR.
-3. Squash merge the PR to publish. **Publish release** checks the merged version, runs tests and lint, and builds the APK. A separate job signs and verifies it, then publishes `SmartLedger-vX.Y.Z.apk` on the GitHub Release tagged at the exact merge commit.
+2. Choose `publish` (default) or `draft`. Optionally add a Markdown introduction and choose whether to include maintenance changes. These options are committed to `.github/release.json` in the public PR, so don't include private information.
+3. Review the `release/vX.Y.Z` PR. It updates `gradle.properties` and increments Android's version code, including for the initial release. If prompted, select **Approve workflows to run** for the bot-created PR.
+4. Squash merge the PR. **Publish release** checks the merged version, runs tests and lint, and builds the APK. After environment approval, a separate job signs and verifies it and attaches `SmartLedger-vX.Y.Z.apk` and `SmartLedger-vX.Y.Z.apk.sha256` to a GitHub Release targeting the exact merge commit.
+5. For `draft`, review the notes and both assets under **Releases**, then publish the draft before preparing the next version. For `publish`, the release goes live automatically after signing.
 
-The PR previews the notes. Final notes include each squash or direct commit since the previous version tag (all history for the first release), excluding the release bump itself. If publishing fails, fix the cause and rerun **Publish release** for that merge rather than bumping again.
+The PR previews the notes. Final notes group commits since the previous version tag (all history for the first release), excluding the release bump itself. Hiding maintenance omits `build`, `chore`, `ci`, `docs` and `test` entries, but keeps breaking changes marked with `!`. The full changelog link works once the new tag is published.
+
+### Recovering a failed release
+
+Fix the cause, then run **Actions → Publish release → Run workflow** on `main` and enter the merged release PR number (e.g. `42`, not `#42`). This rebuilds that exact commit with the original publication settings, even if the workflow artifacts expired. It does not bump the version. Existing tags, published releases and drafts are never overwritten. If an upload failed partway through, inspect the draft and delete only the incomplete draft before retrying.
 
 ## Deferred features
 

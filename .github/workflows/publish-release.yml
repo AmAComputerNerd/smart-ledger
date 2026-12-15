@@ -1,33 +1,72 @@
 name: Publish release
 
 on:
+  workflow_dispatch:
+    inputs:
+      release_pr:
+        description: Merged release PR number to rebuild (not a version or branch)
+        type: string
+        required: true
   pull_request:
     branches: [main]
     types: [closed]
 
 permissions:
   contents: read
+  pull-requests: read
+
+concurrency: publish-release-${{ inputs.release_pr || github.event.pull_request.number }}
 
 jobs:
   build:
     if: >-
-      github.event.pull_request.merged &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.head_ref, 'release/v')
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.pull_request.merged &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.head_ref, 'release/v'))
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
+      publication: ${{ steps.version.outputs.publication }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: Check merged version and generate final notes
+      - name: Resolve merged release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.release_pr || github.event.pull_request.number }}
+        run: |
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Enter a release PR number."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .merged and .base.ref == "main" and .head.repo.full_name == $repo and
+            (.head.ref | test("^release/v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+          ' "$RUNNER_TEMP/pr.json" > /dev/null || {
+            echo "::error::Expected a merged release PR from this repository into main."
+            exit 1
+          }
+      - name: Check out the release commit and generate final notes
         id: version
         run: |
-          tag=$(python3 .github/release.py publish "$GITHUB_HEAD_REF")
+          sha=$(jq -er .merge_commit_sha "$RUNNER_TEMP/pr.json")
+          branch=$(jq -er .head.ref "$RUNNER_TEMP/pr.json")
+          git merge-base --is-ancestor "$sha" HEAD
+          git switch --detach "$sha"
+          tag=$(python3 .github/release.py publish "$branch")
+          if git rev-parse --verify --quiet "refs/tags/$tag" > /dev/null; then
+            echo "::error::Tag $tag already exists. No existing tag will be replaced."
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "publication=$(jq -r .publication .github/release.json)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/android
       - run: ./gradlew :app:test :app:lintDebug :app:assembleRelease --stacktrace
       - name: Stage unsigned APK
@@ -51,6 +90,15 @@ jobs:
     env:
       TAG: ${{ needs.build.outputs.tag }}
     steps:
+      - name: Check for existing releases and drafts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -Fxq "$TAG" <<< "$tags"; then
+            echo "::error::A release or draft for $TAG already exists. Review it on GitHub before retrying."
+            exit 1
+          fi
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: release-inputs
@@ -75,10 +123,19 @@ jobs:
           "$tools/apksigner" sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" unsigned.apk
           "$tools/apksigner" verify --verbose "$apk"
-      - name: Publish GitHub Release
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          MERGE_SHA: ${{ needs.build.outputs.sha }}
+          PUBLICATION: ${{ needs.build.outputs.publication }}
         run: |
-          gh release create "$TAG" "SmartLedger-$TAG.apk" --repo "$GITHUB_REPOSITORY" \
+          flags=()
+          case "$PUBLICATION" in
+            draft) flags+=(--draft) ;;
+            publish) ;;
+            *) echo "::error::Invalid publication mode"; exit 1 ;;
+          esac
+          apk="SmartLedger-$TAG.apk"
+          gh release create "$TAG" "$apk" "$apk.sha256" "${flags[@]}" --repo "$GITHUB_REPOSITORY" \
             --target "$MERGE_SHA" --title "SmartLedger $TAG" --notes-file notes.md
