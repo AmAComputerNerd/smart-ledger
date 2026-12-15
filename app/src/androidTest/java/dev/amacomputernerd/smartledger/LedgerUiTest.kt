@@ -430,6 +430,44 @@ class LedgerUiTest {
     }
 
     @Test
+    fun personalShareCanBeEditedButNotMarkedUnpaid() {
+        runBlocking { database.ledger().addPerson("Alex") }
+        compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
+        compose.onNodeWithContentDescription("New transaction").performClick()
+        compose.onNodeWithText("Amount").performTextInput("10.01")
+        compose.onNodeWithText("Description").performTextInput("Coffee")
+        val me = compose.onNodeWithText("Me")
+        me.assertIsOff().performScrollTo().performClick()
+        val save = compose.onNodeWithText("Save transaction")
+        save.assertIsNotEnabled()
+        compose.onNodeWithText("Alex").performScrollTo().performClick()
+        compose.onNodeWithText("Your share: $5.01").assertExists()
+        compose.onNodeWithText("Owed to you: $5.00").assertExists()
+        compose.onNodeWithText("Custom").performScrollTo().performClick()
+        compose.onNodeWithText("My share").performScrollTo().performTextReplacement("4.01")
+        save.assertIsNotEnabled()
+        compose.onNodeWithText("Share for Alex").performScrollTo().performTextReplacement("6.00")
+        save.performScrollTo().performClick()
+        awaitText("Overview")
+        compose.onNodeWithText("Transactions").performClick()
+        awaitText("Coffee")
+        compose.onNodeWithText("Coffee").assert(hasText("$10.01") and hasText("Unpaid") and
+            hasText("$6.00 outstanding")).performClick()
+        compose.onNodeWithText("Me · $4.01").assertExists()
+        compose.onNodeWithContentDescription("Your share is always paid").assertHasNoClickAction()
+        compose.onNodeWithText("Edit").performClick()
+        me.assertIsOn()
+        compose.onNodeWithText("My share").assert(hasText("4.01"))
+        compose.onNodeWithText("I owe them").performClick()
+        me.assertDoesNotExist()
+        compose.onNodeWithText("Alex").assert(hasText("$10.01"))
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Mark as paid").performScrollTo().performClick()
+        awaitText("Outstanding: $0.00")
+    }
+
+    @Test
     fun customSplitRequiresAnExactTotal() {
         val ledger = database.ledger()
         runBlocking {

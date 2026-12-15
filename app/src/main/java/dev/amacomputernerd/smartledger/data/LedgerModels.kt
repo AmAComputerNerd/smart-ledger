@@ -54,7 +54,8 @@ data class Expense(
     val notes: String?,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = createdAt,
-    @ColumnInfo(defaultValue = "0") val transactionDate: LocalDate = LocalDate.now()
+    @ColumnInfo(defaultValue = "0") val transactionDate: LocalDate = LocalDate.now(),
+    @ColumnInfo(defaultValue = "0") val myShareCents: Long = 0L
 )
 
 @Entity(
@@ -79,6 +80,8 @@ data class ExpenseDetails(
     val shares: List<Share>
 ) {
     val outstandingCents: Long get() = shares.sumOf { if (it.paidAt == null) it.amountCents else 0L }
+    val repaymentProgress: Float get() =
+        1f - outstandingCents.toFloat() / (expense.amountCents - expense.myShareCents)
 }
 
 data class PersonBalance(

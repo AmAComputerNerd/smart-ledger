@@ -29,12 +29,13 @@ internal data class TransactionFilters(
     val minimum: String = "",
     val maximum: String = "",
     val people: Set<Long> = emptySet(),
+    val includesMe: Boolean = false,
     val order: SortOrder = SortOrder.NEWEST
 ) : Serializable {
     val byAmount get() = order == SortOrder.HIGHEST || order == SortOrder.LOWEST
     fun count(defaultOrder: SortOrder) = listOf(
         payment != Payment.ALL, direction != null, period != Period.ALL,
-        minimum.isNotEmpty() || maximum.isNotEmpty(), people.isNotEmpty(), order != defaultOrder
+        minimum.isNotEmpty() || maximum.isNotEmpty(), people.isNotEmpty(), includesMe, order != defaultOrder
     ).count { it }
 
     val error: String? get() {
@@ -68,6 +69,7 @@ internal data class TransactionFilters(
         val matches = history.filter { entry ->
             val expense = entry.expense
             (direction == null || expense.direction == direction) &&
+                (!includesMe || expense.myShareCents > 0) &&
                 expense.amountCents in min..max &&
                 (dates == null || expense.transactionDate in dates) &&
                 (people.isEmpty() || entry.shares.any { it.personId in people }) &&

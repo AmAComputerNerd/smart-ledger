@@ -40,15 +40,43 @@ class LedgerDatabaseTest {
             it.execSQL("INSERT INTO expenses VALUES (1, 'Lunch', 500, 'INCOMING', 'EQUAL', NULL, $created, $created)")
             it.execSQL("INSERT INTO shares VALUES (1, 1, 500, ${created + 1000})")
         }
-        migrations.runMigrationsAndValidate("dates-test", 3, true, LedgerDatabase.MIGRATION_1_2).use {
-            it.query("SELECT transactionDate, createdAt, updatedAt, paidAt FROM expenses JOIN shares ON id = expenseId").use { row ->
+        migrations.runMigrationsAndValidate("dates-test", 4, true, LedgerDatabase.MIGRATION_1_2).use {
+            it.query("SELECT transactionDate, createdAt, updatedAt, paidAt, myShareCents FROM expenses JOIN shares ON id = expenseId").use { row ->
                 assertTrue(row.moveToFirst())
                 assertEquals(day.toEpochDay(), row.getLong(0))
                 assertEquals(created, row.getLong(1))
                 assertEquals(created, row.getLong(2))
                 assertEquals(created + 1000, row.getLong(3))
+                assertEquals(0L, row.getLong(4))
             }
         }
+    }
+
+    @Test
+    fun personalPortionNeverCreatesDebtOrCountsAsRepayment() = runBlocking {
+        val alex = ledger.addPerson("Alex")
+        val sam = ledger.addPerson("Sam")
+        val split = Split.Equal(listOf(alex, sam), includeMe = true)
+        assertTrue(runCatching { ledger.saveExpense("Invalid", 12000, OUTGOING, split) }
+            .exceptionOrNull() is IllegalArgumentException)
+        ledger.saveExpense("Drink", 1200, INCOMING, Split.Equal(listOf(alex)))
+        val id = ledger.saveExpense("Dinner", 12000, INCOMING, split)
+        val dinner = ledger.details(id).first()!!
+        assertEquals(4000L, dinner.expense.myShareCents)
+        assertEquals(8000L, dinner.outstandingCents)
+        assertEquals(0f, dinner.repaymentProgress, 0f)
+        assertEquals(listOf(5200L, 4000L), ledger.balances().first().map { it.netCents })
+        ledger.setPaid(id, alex, true)
+        val partial = ledger.details(id).first()!!
+        assertEquals(0.5f, partial.repaymentProgress, 0f)
+        val custom = Split.Custom(mapOf(alex to 4000L, sam to 5000L), myShareCents = 3000)
+        ledger.saveExpense("Dinner", 12000, INCOMING, custom, expenseId = id)
+        val edited = ledger.details(id).first()!!
+        assertEquals(3000L, edited.expense.myShareCents)
+        assertEquals(partial.shares.single { it.personId == alex }, edited.shares.single { it.personId == alex })
+        assertEquals(1, ledger.settleExpense(id))
+        assertEquals(1f, ledger.details(id).first()!!.repaymentProgress, 0f)
+        assertEquals(Overview(1200, 0), ledger.overview().first())
     }
 
     @Test

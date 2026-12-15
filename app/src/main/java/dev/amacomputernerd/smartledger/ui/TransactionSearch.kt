@@ -91,7 +91,7 @@ private fun FilterForm(
                     Direction.OUTGOING -> "Outgoing"
                     null -> "All"
                 }
-            }) { change(filters.copy(direction = it)) }
+            }) { change(filters.copy(direction = it, includesMe = filters.includesMe && it != Direction.OUTGOING)) }
             Choices("Payment status", Payment.entries, filters.payment, Payment::label) {
                 change(filters.copy(payment = it))
             }
@@ -114,6 +114,9 @@ private fun FilterForm(
             }
             if (names.isNotEmpty()) {
                 Heading("Participants")
+                FilterChip(filters.includesMe, {
+                    change(filters.copy(includesMe = !filters.includesMe))
+                }, enabled = filters.direction != Direction.OUTGOING, label = { Text("Includes me") })
                 Text("Match any selected person", style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     names.forEach { (id, name) ->

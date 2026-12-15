@@ -92,7 +92,11 @@ abstract class LedgerDao {
         transactionDate: LocalDate? = null
     ): Long {
         require(description.isNotBlank()) { "Description is required" }
-        val amounts = split.allocate(amountCents).toMutableMap()
+        val allocation = split.allocate(amountCents)
+        require(direction == Direction.INCOMING || allocation.myShareCents == 0L) {
+            "Your own share is only available when others owe you."
+        }
+        val amounts = allocation.shares.toMutableMap()
         val previous = expenseId?.let { requireNotNull(findExpense(it)) { "Expense not found" } }
         val date = transactionDate ?: previous?.transactionDate ?: LocalDate.now()
         require(date == previous?.transactionDate || date <= LocalDate.now()) {
@@ -104,7 +108,8 @@ abstract class LedgerDao {
             direction = direction,
             splitType = split.type,
             notes = notes,
-            transactionDate = date
+            transactionDate = date,
+            myShareCents = allocation.myShareCents
         )
         val id = if (previous == null) {
             insertExpense(expense)

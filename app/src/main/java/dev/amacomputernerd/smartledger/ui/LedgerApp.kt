@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -320,7 +321,9 @@ private fun Dashboard(
                             style = MaterialTheme.typography.labelLarge)
                     }
                     items(expenses, key = { it.expense.id }) { entry ->
-                        val participants = entry.shares.joinToString { names[it.personId] ?: "..." }
+                        val participants = entry.shares.joinToString(
+                            prefix = if (entry.expense.myShareCents > 0) "Me, " else ""
+                        ) { names[it.personId] ?: "..." }
                         val subtitle = if (byAmount) "${entry.expense.transactionDate.format(formatter)} · $participants" else participants
                         TransactionRow(entry, subtitle) {
                             selected = entry.expense.id
@@ -364,13 +367,23 @@ internal fun TransactionRow(
 ) {
     val amount = share?.amountCents ?: entry.expense.amountCents
     val shares = if (share == null) entry.shares else listOf(share)
+    val showBill = share == null && entry.expense.myShareCents > 0
     Surface(onClick = onClick, shape = MaterialTheme.shapes.large) {
         ListItem(
             headlineContent = { Text(entry.expense.description) },
-            supportingContent = { Text(subtitle) },
+            supportingContent = {
+                Column {
+                    Text(subtitle)
+                    if (showBill && entry.outstandingCents > 0) {
+                        Text("${money(entry.outstandingCents)} outstanding",
+                            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            },
             trailingContent = {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Balance(if (entry.expense.direction == Direction.INCOMING) amount else -amount)
+                    if (showBill) Text(money(amount), style = MaterialTheme.typography.titleMedium)
+                    else Balance(if (entry.expense.direction == Direction.INCOMING) amount else -amount)
                     PaymentBadge(shares.count { it.paidAt != null }, shares.size)
                 }
             }
@@ -454,16 +467,28 @@ private fun TransactionDetails(
                     Text(entry.expense.description, style = MaterialTheme.typography.headlineSmall)
                     Text(entry.expense.transactionDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
                         style = MaterialTheme.typography.bodyMedium)
-                    Balance(entry.signedAmount, large = true, inverted = true)
+                    if (entry.expense.myShareCents > 0) {
+                        Text(money(entry.expense.amountCents), style = MaterialTheme.typography.headlineLarge)
+                        Text("Your share: ${money(entry.expense.myShareCents)}")
+                    } else Balance(entry.signedAmount, large = true, inverted = true)
                     Text(if (entry.expense.direction == Direction.INCOMING) "They owe me" else "I owe them")
                     Text("Outstanding: ${money(entry.outstandingCents)}")
                     LinearProgressIndicator(
-                        progress = { 1f - entry.outstandingCents.toFloat() / entry.expense.amountCents },
+                        progress = { entry.repaymentProgress },
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         color = LocalContentColor.current, trackColor = LocalContentColor.current.copy(alpha = 0.24f)
                     )
                 }
                 Heading("Participants")
+                if (entry.expense.myShareCents > 0) {
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Me · ${money(entry.expense.myShareCents)}", Modifier.weight(1f))
+                        Checkbox(checked = true, onCheckedChange = null, enabled = false)
+                        Text("Paid", Modifier.padding(horizontal = 8.dp))
+                        Icon(Icons.Default.Lock, "Your share is always paid", Modifier.size(18.dp))
+                    }
+                }
                 entry.shares.forEach { share ->
                     HorizontalDivider(Modifier.padding(vertical = 12.dp))
                     Text("${names[share.personId]} · ${money(share.amountCents)}")

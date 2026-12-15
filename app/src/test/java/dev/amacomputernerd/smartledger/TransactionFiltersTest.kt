@@ -37,6 +37,16 @@ class TransactionFiltersTest {
         filters.results(history, mapOf(1L to "Alex", 2L to "Sam"), today).map { it.expense.id }
 
     @Test
+    fun includesMeUsesTheFullBillButOnlyCountsOtherPeoplesPayments() {
+        val unpaid = history.first { it.expense.id == 1L }
+        val shared = unpaid.copy(expense = unpaid.expense.copy(amountCents = 150, myShareCents = 50))
+        val entries = listOf(shared, history.last())
+        val filter = TransactionFilters(includesMe = true, minimum = "1.50", payment = Payment.UNPAID)
+        assertEquals(listOf(shared), filter.results(entries, emptyMap(), today))
+        assertTrue(filter.copy(payment = Payment.PARTIAL).results(entries, emptyMap(), today).isEmpty())
+    }
+
+    @Test
     fun mixedSharesMatchOutstandingButNotUnpaid() {
         val filters = TransactionFilters(payment = Payment.OUTSTANDING)
         assertEquals(listOf(2L, 1L, 0L), ids(filters))

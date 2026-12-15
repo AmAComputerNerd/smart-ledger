@@ -18,8 +18,8 @@ class LedgerDateConverters {
 
 @Database(
     entities = [Person::class, Expense::class, Share::class, SavedGroup::class, GroupMember::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 2, to = 3)]
+    version = 4,
+    autoMigrations = [AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)]
 )
 @TypeConverters(LedgerDateConverters::class)
 abstract class LedgerDatabase : RoomDatabase() {

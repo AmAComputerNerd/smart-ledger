@@ -44,6 +44,11 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
             else shares.sortedByDescending { it.amountCents }.map { it.personId })
     }
     var custom by rememberSaveable { mutableStateOf(expense?.splitType == SplitType.CUSTOM) }
+    var includeMe by rememberSaveable { mutableStateOf((expense?.myShareCents ?: 0L) > 0L) }
+    var removedMe by rememberSaveable { mutableStateOf(false) }
+    var myOverride by rememberSaveable {
+        mutableStateOf(expense?.myShareCents?.takeIf { custom && it > 0 }?.let(::editableAmount))
+    }
     var overrides by rememberSaveable {
         val initial = if (expense?.splitType == SplitType.CUSTOM) {
             shares.associate { it.personId to editableAmount(it.amountCents) }
@@ -51,19 +56,29 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
         mutableStateOf<Map<Long, String>>(initial)
     }
     val total = amount.toCents()
-    val useCustom = custom && selected.size > 1
-    val defaults = remember(useCustom, total, selected, paid) {
-        val unpaid = selected.filterNot { it in paid }
-        val remaining = (total ?: 0L) - paid.values.sum()
-        if (useCustom && unpaid.isNotEmpty() && remaining >= unpaid.size) {
-            Split.Equal(unpaid).allocate(remaining).mapValues { editableAmount(it.value) }
-        } else emptyMap()
+    val canSplit = selected.size + (if (includeMe) 1 else 0) > 1
+    val useCustom = custom && canSplit
+    val unpaid = selected.filterNot { it in paid }
+    val remaining = (total ?: 0L) - paid.values.sum()
+    val defaults = remember(useCustom, remaining, unpaid, includeMe) {
+        val count = unpaid.size + (if (includeMe) 1 else 0)
+        if (useCustom && unpaid.isNotEmpty() && remaining >= count) {
+            Split.Equal(unpaid, includeMe).allocate(remaining)
+        } else null
     }
-    val amounts = defaults + overrides
+    val amounts = defaults?.shares.orEmpty().mapValues { editableAmount(it.value) } + overrides
+    val myAmount = myOverride ?: when {
+        defaults != null -> editableAmount(defaults.myShareCents)
+        unpaid.isEmpty() && remaining > 0 -> editableAmount(remaining)
+        else -> ""
+    }
     val split = if (useCustom) {
-        Split.Custom(selected.associateWith { paid[it] ?: amounts[it]?.toCents() ?: 0L })
+        Split.Custom(
+            selected.associateWith { paid[it] ?: amounts[it]?.toCents() ?: 0L },
+            myShareCents = if (includeMe) myAmount.toCents() ?: 0L else null
+        )
     } else {
-        Split.Equal(selected)
+        Split.Equal(selected, includeMe)
     }
     val allocation = total?.let {
         try {
@@ -72,7 +87,12 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
             null
         }
     }
-    val changesPaidShare = allocation != null && paid.any { (id, cents) -> allocation[id] != cents }
+    val changesPaidShare = allocation != null && paid.any { (id, cents) -> allocation.shares[id] != cents }
+    fun removeMe() {
+        includeMe = false
+        myOverride = null
+        overrides = emptyMap()
+    }
     if (pickingGroup) {
         GroupList(model, people, groups, dismiss = { pickingGroup = false }) { ids ->
             selected = (selected + ids).distinct()
@@ -116,13 +136,20 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 Direction.entries.forEachIndexed { index, option ->
                     SegmentedButton(
-                        selected = direction == option, onClick = { direction = option },
+                        selected = direction == option, onClick = {
+                            if (direction != option) {
+                                removedMe = includeMe
+                                if (includeMe) removeMe()
+                                direction = option
+                            }
+                        },
                         shape = SegmentedButtonDefaults.itemShape(index, Direction.entries.size),
                         enabled = paid.isEmpty()
                     ) { Text(if (option == Direction.INCOMING) "They owe me" else "I owe them") }
                 }
             }
             if (paid.isNotEmpty()) Text("Undo payments in transaction details to change direction or paid shares.")
+            if (removedMe) Text("Me was removed. The full amount is now split between the selected people.")
             AmountField("Amount", amount, prominent = true) { amount = it }
             OutlinedTextField(
                 description, { description = it }, Modifier.fillMaxWidth(),
@@ -134,13 +161,33 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
                 TextButton({ model.addingPerson = true }) { Text("Add person") }
             }
             if (people.isEmpty()) Text("Add a person, then select them to assign a share.")
+            if (direction == Direction.INCOMING) {
+                Row(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                        .background(if (includeMe) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant)
+                        .toggleable(includeMe, role = Role.Checkbox) {
+                            if (it) includeMe = true else removeMe()
+                        }.heightIn(min = 56.dp).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(includeMe, onCheckedChange = null)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text("Me", style = MaterialTheme.typography.titleMedium)
+                        Text("Include my share in the total", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (includeMe && !useCustom && allocation != null) Text(money(allocation.myShareCents))
+                }
+                if (includeMe && useCustom) AmountField("My share", myAmount) { myOverride = it }
+                if (includeMe && selected.isEmpty()) Text("Select at least one other person.")
+            }
             if (groups.isNotEmpty()) {
                 val focus = LocalFocusManager.current
                 OutlinedButton({ focus.clearFocus(); pickingGroup = true }, Modifier.fillMaxWidth()) {
                     Text("Add from group")
                 }
             }
-            if (selected.size > 1) {
+            if (canSplit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FilterChip(!custom, { custom = false }, label = { Text("Equal") })
                     FilterChip(custom, { custom = true }, label = { Text("Custom") })
@@ -164,7 +211,7 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
                     Checkbox(checked, onCheckedChange = null, enabled = id !in paid)
                     Text(person.name, Modifier.weight(1f).padding(start = 12.dp))
                     if (id in paid) Text("Paid · ${money(paid.getValue(id))}")
-                    else if (!useCustom) allocation?.get(id)?.let { Text(money(it)) }
+                    else if (!useCustom) allocation?.shares?.get(id)?.let { Text(money(it)) }
                 }
                 if (checked && useCustom && id !in paid) {
                     AmountField("Share for ${person.name}", amounts[id].orEmpty()) {
@@ -182,6 +229,12 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
             if (changesPaidShare) {
                 Text("This split changes a paid share. Keep paid amounts unchanged or undo payment first.",
                     color = MaterialTheme.colorScheme.error)
+            }
+            if (includeMe && allocation != null && !changesPaidShare) {
+                HorizontalDivider()
+                Text("Your share: ${money(allocation.myShareCents)}")
+                Text("Owed to you: ${money(remaining - allocation.myShareCents)}",
+                    style = MaterialTheme.typography.titleMedium)
             }
             if (expense == null) save()
         }

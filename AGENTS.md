@@ -23,7 +23,7 @@ Use the Gradle wrapper, Kotlin DSL and `gradle/libs.versions.toml`. The daemon u
 ## Ledger invariants
 
 - Store positive `Long` amounts in AUD cents. `INCOMING` means they owe the user; `OUTGOING` means the user owes them. Apply the sign once. Use `toCents`, `editableAmount` and `money` rather than parsing or calculating money with floating point.
-- An expense total is the debt being tracked, excluding the user's own share. Every participant is unique and has a positive share. Allocations must sum exactly to the total. `Split.allocate` assigns extra cents in selection order; don't redistribute them when reopening an expense.
+- The full bill equals `Expense.myShareCents` plus all other shares. Me is optional and incoming-only, never a `Person` or `Share`. Exclude it from balances, payment status and progress. Require at least one other person and unique, positive allocations. `Split.allocate` gives remainder cents to Me first when included, then in selection order; preserve allocations on reopen.
 - `Share.paidAt == null` means outstanding. Derive balances from unpaid shares, never from a separately stored running total. A zero net balance is **not** proof that all shares are settled.
 - Use `Expense.transactionDate` (a local calendar date stored as an epoch day) for history, grouping and filters. Never derive it from `createdAt` after migration. Creation, edit and payment timestamps remain epoch milliseconds.
 - A person's ledger shows their share, not the entire group expense. `settlePerson` must not change other participants' shares. Distinguish a partially settled group from a partially repaid individual share; the latter isn't supported yet.

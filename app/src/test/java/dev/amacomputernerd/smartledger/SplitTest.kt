@@ -9,7 +9,23 @@ class SplitTest {
     @Test
     fun extraCentsFollowSelectionOrder() {
         val people = listOf(7L, 2L, 5L)
-        assertEquals(mapOf(7L to 34L, 2L to 34L, 5L to 33L), Split.Equal(people).allocate(101))
+        assertEquals(mapOf(7L to 34L, 2L to 34L, 5L to 33L), Split.Equal(people).allocate(101).shares)
+        val withMe = Split.Equal(listOf(7L, 2L), includeMe = true).allocate(101)
+        assertEquals(34L, withMe.myShareCents)
+        assertEquals(mapOf(7L to 34L, 2L to 33L), withMe.shares)
+    }
+
+    @Test
+    fun personalShareRequiresAnotherPersonAndAnExactPositiveSplit() {
+        val other = mapOf(1L to 60L)
+        val valid = Split.Custom(other, 40).allocate(100)
+        assertEquals(other, valid.shares)
+        assertEquals(40L, valid.myShareCents)
+        for (split in listOf(Split.Equal(emptyList(), true), Split.Custom(emptyMap(), 100),
+            Split.Custom(other, 0), Split.Custom(other, 41), Split.Custom(other, -1))) {
+            assertThrows(IllegalArgumentException::class.java) { split.allocate(100) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { Split.Equal(listOf(1L), true).allocate(1) }
     }
 
     @Test
