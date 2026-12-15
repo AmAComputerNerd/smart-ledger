@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.amacomputernerd.smartledger.data.ExpenseDetails
 import dev.amacomputernerd.smartledger.data.LedgerDatabase
+import dev.amacomputernerd.smartledger.data.Person
 import dev.amacomputernerd.smartledger.domain.Direction
 import dev.amacomputernerd.smartledger.domain.Split
 import kotlinx.coroutines.launch
@@ -23,6 +24,9 @@ class LedgerViewModel(private val database: LedgerDatabase) : ViewModel() {
     var original by mutableStateOf<ExpenseDetails?>(null)
         private set
     var addingPerson by mutableStateOf(false)
+    var renaming by mutableStateOf<Person?>(null)
+    var preselectedPersonId by mutableStateOf<Long?>(null)
+        private set
     var saving by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -30,19 +34,32 @@ class LedgerViewModel(private val database: LedgerDatabase) : ViewModel() {
 
     fun dismissError() { error = null }
 
-    fun openEditor(entry: ExpenseDetails? = null) {
+    fun openEditor(entry: ExpenseDetails? = null, personId: Long? = null) {
         original = entry
+        preselectedPersonId = personId
         editing = true
     }
 
     fun closeEditor() {
         editing = false
         original = null
+        preselectedPersonId = null
     }
 
-    fun addPerson(name: String) = write {
-        dao.addPerson(name)
+    fun dismissPersonDialog() {
         addingPerson = false
+        renaming = null
+    }
+
+    fun savePerson(name: String) = write {
+        val person = renaming
+        if (person == null) dao.addPerson(name)
+        else require(dao.renamePerson(person.id, name) == 1) { "Person not found." }
+        dismissPersonDialog()
+    }
+
+    fun settlePerson(id: Long) = write {
+        require(dao.settlePerson(id) > 0) { "No outstanding shares to settle." }
     }
 
     fun archive(id: Long) = write {

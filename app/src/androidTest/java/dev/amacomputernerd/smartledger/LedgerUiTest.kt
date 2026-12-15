@@ -33,6 +33,51 @@ class LedgerUiTest {
     }
 
     @Test
+    fun personLedgerShowsOnlyTheirShareAndSettlesOnlyThem() {
+        val ledger = database.ledger()
+        val alex = runBlocking { ledger.addPerson("Alex") }
+        val sam = runBlocking { ledger.addPerson("Sam") }
+        runBlocking {
+            ledger.saveExpense("Dinner", 1200, Direction.INCOMING, Split.Equal(listOf(alex, sam)))
+            ledger.saveExpense("Coffee", 200, Direction.OUTGOING, Split.Equal(listOf(alex)))
+        }
+        val model = LedgerViewModel(database)
+        compose.setContent { LedgerApp(model) }
+        awaitText("2 outstanding")
+        compose.onNode(hasText("Alex") and hasText("2 outstanding")).performClick()
+        compose.onNodeWithText("+$4.00").assertExists()
+        compose.onNode(hasText("Dinner") and hasText("+$6.00")).performClick()
+        compose.onNodeWithText("Outstanding: $12.00").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Add transaction").performClick()
+        compose.onNodeWithText("Alex").assertIsOn()
+        compose.onNodeWithText("Sam").assertIsOff()
+        compose.onNodeWithContentDescription("Back").performClick()
+        awaitText("Dinner")
+        compose.onNodeWithText("Settle up").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Settle up").performClick()
+        compose.onNodeWithText("Mark all as paid").performClick()
+        awaitText("Settled")
+        compose.onNodeWithText("Settle up").assertIsNotEnabled()
+        assertEquals(listOf(0L, 600L), runBlocking { ledger.balances().first().map { it.netCents } })
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("People").performClick()
+        compose.onNodeWithText("Alex").performClick()
+        compose.onNodeWithContentDescription("Manage person").performClick()
+        compose.onNodeWithText("Rename").performClick()
+        compose.onNodeWithText("Name").performTextReplacement("Alex Smith")
+        compose.onNodeWithText("Save").performClick()
+        awaitText("Alex Smith")
+        compose.onNodeWithContentDescription("Manage person").performClick()
+        compose.onNodeWithText("Archive").performClick()
+        awaitText("Archived")
+        compose.onNodeWithContentDescription("Manage person").performClick()
+        compose.onNodeWithText("Restore").performClick()
+        awaitText("Add transaction")
+    }
+
+    @Test
     fun footerCentersAddAndPlacesSettingsAfterPeople() {
         val model = LedgerViewModel(database)
         compose.setContent { LedgerApp(model) }
@@ -117,9 +162,12 @@ class LedgerUiTest {
         compose.onNodeWithText("Sam").performScrollTo().performClick()
         compose.onNodeWithText("$5.01").assertExists()
         compose.onNodeWithText("Custom").performScrollTo().performClick()
-        compose.onNodeWithText("Share for Alex").performScrollTo().performTextInput("4.75")
+        compose.onNodeWithText("Share for Alex").assert(hasText("5.01"))
+        compose.onNodeWithText("Share for Sam").assert(hasText("5.00"))
+        compose.onNodeWithText("Save transaction").assertIsEnabled()
+        compose.onNodeWithText("Share for Alex").performScrollTo().performTextReplacement("4.75")
         compose.onNodeWithText("Save transaction").assertIsNotEnabled()
-        compose.onNodeWithText("Share for Sam").performScrollTo().performTextInput("5.26")
+        compose.onNodeWithText("Share for Sam").performScrollTo().performTextReplacement("5.26")
         compose.onNodeWithText("Save transaction").performScrollTo().performClick()
         awaitText("+$4.75")
         assertEquals(listOf(475L, 526L), runBlocking { ledger.balances().first().map { it.netCents } })

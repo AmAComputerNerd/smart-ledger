@@ -31,16 +31,28 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
     var description by rememberSaveable { mutableStateOf(expense?.description.orEmpty()) }
     var selected by rememberSaveable {
         // Room does not store selection order. Give remainder cents to their original recipients.
-        mutableStateOf(shares.sortedByDescending { it.amountCents }.map { it.personId })
+        mutableStateOf(if (expense == null) listOfNotNull(model.preselectedPersonId)
+            else shares.sortedByDescending { it.amountCents }.map { it.personId })
     }
     var custom by rememberSaveable { mutableStateOf(expense?.splitType == SplitType.CUSTOM) }
-    var amounts by rememberSaveable {
-        mutableStateOf(shares.associate { it.personId to editableAmount(it.amountCents) })
+    var overrides by rememberSaveable {
+        val initial = if (expense?.splitType == SplitType.CUSTOM) {
+            shares.associate { it.personId to editableAmount(it.amountCents) }
+        } else emptyMap()
+        mutableStateOf<Map<Long, String>>(initial)
     }
     val total = amount.toCents()
     val useCustom = custom && selected.size > 1
+    val defaults = remember(useCustom, total, selected, paid) {
+        val unpaid = selected.filterNot { it in paid }
+        val remaining = (total ?: 0L) - paid.values.sum()
+        if (useCustom && unpaid.isNotEmpty() && remaining >= unpaid.size) {
+            Split.Equal(unpaid).allocate(remaining).mapValues { editableAmount(it.value) }
+        } else emptyMap()
+    }
+    val amounts = defaults + overrides
     val split = if (useCustom) {
-        Split.Custom(selected.associateWith { amounts[it]?.toCents() ?: 0L })
+        Split.Custom(selected.associateWith { paid[it] ?: amounts[it]?.toCents() ?: 0L })
     } else {
         Split.Equal(selected)
     }
@@ -126,7 +138,7 @@ fun ExpenseEditor(model: LedgerViewModel, people: List<PersonBalance>) {
                 }
                 if (checked && useCustom && id !in paid) {
                     AmountField("Share for ${person.name}", amounts[id].orEmpty()) {
-                        amounts = amounts + (id to it)
+                        overrides = overrides + (id to it)
                     }
                 }
             }

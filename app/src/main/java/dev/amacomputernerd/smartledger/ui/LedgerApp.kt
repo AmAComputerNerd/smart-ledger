@@ -2,6 +2,7 @@ package dev.amacomputernerd.smartledger.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.amacomputernerd.smartledger.data.ExpenseDetails
 import dev.amacomputernerd.smartledger.data.Overview
 import dev.amacomputernerd.smartledger.data.PersonBalance
+import dev.amacomputernerd.smartledger.data.Share
 import dev.amacomputernerd.smartledger.domain.Direction
 import java.time.Instant
 import java.time.ZoneId
@@ -64,18 +66,19 @@ fun LedgerApp(model: LedgerViewModel) {
         } else {
             screens.SaveableStateProvider("dashboard") { Dashboard(model, balances, active) }
         }
-        if (model.addingPerson) {
-            var name by rememberSaveable { mutableStateOf("") }
-            val dismiss = { if (!model.saving) model.addingPerson = false }
+        val person = model.renaming
+        if (model.addingPerson || person != null) {
+            var name by rememberSaveable(person?.id) { mutableStateOf(person?.name.orEmpty()) }
+            val dismiss = { if (!model.saving) model.dismissPersonDialog() }
             AlertDialog(
                 onDismissRequest = dismiss,
-                title = { Text("Add person") },
+                title = { Text(if (person == null) "Add person" else "Rename person") },
                 text = {
                     OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                 },
                 confirmButton = {
-                    TextButton({ model.addPerson(name) }, enabled = name.isNotBlank() && !model.saving) {
-                        Text("Add")
+                    TextButton({ model.savePerson(name) }, enabled = name.isNotBlank() && !model.saving) {
+                        Text(if (person == null) "Add" else "Save")
                     }
                 },
                 dismissButton = { TextButton(dismiss) { Text("Cancel") } }
@@ -98,10 +101,19 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
     val names = balances.associate { it.person.id to it.person.name }
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var selected by rememberSaveable { mutableStateOf<Long?>(null) }
+    var personId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val personList = key(personId) { rememberLazyListState() }
     val lists = Tab.entries.map { rememberLazyListState() }
     val entry = history.find { it.expense.id == selected }
     if (entry != null) {
         TransactionDetails(entry, names, model) { selected = null }
+        return
+    }
+    val person = balances.find { it.person.id == personId }
+    if (person != null) {
+        PersonDetails(person, history, model, personList, onTransaction = { selected = it }) {
+            personId = null
+        }
         return
     }
     BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
@@ -149,7 +161,9 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
                     .sortedByDescending { kotlin.math.abs(it.netCents) }
                 if (outstanding.isNotEmpty()) {
                     item { Heading("Outstanding balances") }
-                    items(outstanding.take(5)) { PersonRow(it) }
+                    items(outstanding.take(5)) { row ->
+                        PersonRow(row, onClick = { personId = row.person.id })
+                    }
                 }
                 item { Heading("Recent transactions") }
             }
@@ -169,7 +183,7 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
             } else if (tab == Tab.PEOPLE) {
                 if (active.isEmpty()) item { Text("Add someone to start tracking expenses.") }
                 items(active) { row ->
-                    PersonRow(row) {
+                    PersonRow(row, onClick = { personId = row.person.id }) {
                         if (row.outstandingCount == 0) {
                             TextButton({ model.archive(row.person.id) }, enabled = !model.saving) {
                                 Text("Archive")
@@ -180,7 +194,7 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
                 val archived = balances.filter { it.person.isArchived }
                 if (archived.isNotEmpty()) item { Heading("Archived") }
                 items(archived) { row ->
-                    PersonRow(row) {
+                    PersonRow(row, onClick = { personId = row.person.id }) {
                         TextButton({ model.restore(row.person.id) }, enabled = !model.saving) {
                             Text("Restore")
                         }
@@ -194,25 +208,8 @@ private fun Dashboard(model: LedgerViewModel, balances: List<PersonBalance>, act
                 }.forEach { (date, expenses) ->
                     item { Text(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))) }
                     items(expenses, key = { it.expense.id }) { entry ->
-                        Surface(
-                            onClick = { selected = entry.expense.id },
-                            shape = MaterialTheme.shapes.large
-                        ) {
-                            ListItem(
-                                headlineContent = { Text(entry.expense.description) },
-                                supportingContent = {
-                                    Text(entry.shares.joinToString { names[it.personId] ?: "..." })
-                                },
-                                trailingContent = {
-                                    Column(
-                                        horizontalAlignment = Alignment.End,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Balance(entry.signedAmount)
-                                        PaymentBadge(entry)
-                                    }
-                                }
-                            )
+                        TransactionRow(entry, entry.shares.joinToString { names[it.personId] ?: "..." }) {
+                            selected = entry.expense.id
                         }
                     }
                 }
@@ -225,10 +222,32 @@ private val ExpenseDetails.signedAmount: Long
     get() = if (expense.direction == Direction.INCOMING) expense.amountCents else -expense.amountCents
 
 @Composable
-private fun PaymentBadge(entry: ExpenseDetails) {
+internal fun TransactionRow(
+    entry: ExpenseDetails,
+    subtitle: String,
+    share: Share? = null,
+    onClick: () -> Unit
+) {
+    val amount = share?.amountCents ?: entry.expense.amountCents
+    val shares = if (share == null) entry.shares else listOf(share)
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.large) {
+        ListItem(
+            headlineContent = { Text(entry.expense.description) },
+            supportingContent = { Text(subtitle) },
+            trailingContent = {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Balance(if (entry.expense.direction == Direction.INCOMING) amount else -amount)
+                    PaymentBadge(shares.count { it.paidAt != null }, shares.size)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PaymentBadge(paid: Int, total: Int) {
     val colors = MaterialTheme.colorScheme
-    val total = entry.shares.size
-    val (label, tint) = when (val paid = entry.shares.count { it.paidAt != null }) {
+    val (label, tint) = when (paid) {
         0 -> "Unpaid" to colors.onSurfaceVariant
         total -> "Paid" to colors.secondary
         else -> "$paid of $total paid" to colors.primary
@@ -240,7 +259,7 @@ private fun PaymentBadge(entry: ExpenseDetails) {
 }
 
 @Composable
-private fun Heading(title: String) {
+internal fun Heading(title: String) {
     Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
 }
 
@@ -260,7 +279,7 @@ private fun Balance(cents: Long, large: Boolean = false) {
 }
 
 @Composable
-private fun Summary(totals: Overview) {
+internal fun Summary(totals: Overview) {
     Surface(shape = MaterialTheme.shapes.extraLarge) {
         Column(Modifier.fillMaxWidth().padding(20.dp)) {
             Text("Net balance")
@@ -281,8 +300,9 @@ private fun Summary(totals: Overview) {
 }
 
 @Composable
-private fun PersonRow(row: PersonBalance, action: @Composable () -> Unit = {}) {
+private fun PersonRow(row: PersonBalance, onClick: () -> Unit, action: @Composable () -> Unit = {}) {
     ListItem(
+        modifier = Modifier.clickable(onClick = onClick),
         leadingContent = {
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
