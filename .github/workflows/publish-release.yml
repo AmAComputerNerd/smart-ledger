@@ -7,23 +7,20 @@ on:
         description: Merged release PR number to rebuild (not a version or branch)
         type: string
         required: true
-  pull_request:
+  # Environment protection evaluates the event ref, not the checked-out commit.
+  push:
     branches: [main]
-    types: [closed]
+    paths: [.github/release.json]
 
 permissions:
   contents: read
   pull-requests: read
 
-concurrency: publish-release-${{ inputs.release_pr || github.event.pull_request.number }}
+concurrency: publish-release
 
 jobs:
   build:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event.pull_request.merged &&
-       github.event.pull_request.head.repo.full_name == github.repository &&
-       startsWith(github.head_ref, 'release/v'))
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
@@ -38,8 +35,15 @@ jobs:
       - name: Resolve merged release PR
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ inputs.release_pr || github.event.pull_request.number }}
+          PR_NUMBER: ${{ inputs.release_pr }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            PR_NUMBER=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+              jq -er --arg sha "$GITHUB_SHA" '
+                map(select(.merge_commit_sha == $sha and .merged_at and .base.ref == "main"))
+                | if length == 1 then .[0].number else error("Expected one merged PR for this push") end
+              ')
+          fi
           if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::Enter a release PR number."
             exit 1
@@ -55,8 +59,14 @@ jobs:
       - name: Check out the release commit and generate final notes
         id: version
         run: |
+          # Recovery can target a commit older than the smoke test.
+          cp .github/smoke-test.sh "$RUNNER_TEMP/"
           sha=$(jq -er .merge_commit_sha "$RUNNER_TEMP/pr.json")
           branch=$(jq -er .head.ref "$RUNNER_TEMP/pr.json")
+          if [[ "$GITHUB_EVENT_NAME" == push && "$sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::The release PR does not match the pushed commit."
+            exit 1
+          fi
           git merge-base --is-ancestor "$sha" HEAD
           git switch --detach "$sha"
           tag=$(python3 .github/release.py publish "$branch")
@@ -71,6 +81,17 @@ jobs:
       - run: ./gradlew :app:test :app:lintDebug :app:assembleRelease --stacktrace
       - name: Stage unsigned APK
         run: cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned.apk"
+      - name: Smoke-test optimized APK on a fresh emulator
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          sudo chgrp "$(id -g)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$tools/sdkmanager" "emulator" "$image"
+          echo no | "$tools/avdmanager" create avd --name LedgerSmoke --package "$image"
+          bash "$RUNNER_TEMP/smoke-test.sh" "$RUNNER_TEMP/unsigned.apk"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: release-inputs
