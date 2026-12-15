@@ -37,7 +37,11 @@ class LedgerUiTest {
     private val store = PreferenceDataStoreFactory.create(
         scope = CoroutineScope(Dispatchers.IO + settingsJob)
     ) { settingsFile }
-    private val model = LedgerViewModel(database, store)
+    private var resetRequests = 0
+    private val model = LedgerViewModel(database, store) {
+        resetRequests++
+        false
+    }
 
     @get:Rule(order = 0)
     val databaseLifetime = object : ExternalResource() {
@@ -52,6 +56,30 @@ class LedgerUiTest {
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun resetRequiresBothConfirmationsAndCancellationStartsOver() {
+        compose.setContent { LedgerApp(model) }
+        awaitText("Overview")
+        compose.onNodeWithText("Settings").performClick()
+        val reset = compose.onNodeWithText("Reset all app data")
+        val first = compose.onNodeWithText("Are you sure you want to reset all app data?")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Reset all app data"))
+        reset.performScrollTo().performClick()
+        first.assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        reset.performClick()
+        compose.onNodeWithText("Yes").performClick()
+        compose.onNodeWithText("Are you REALLY sure? You can't get this back!").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        reset.performClick()
+        first.assertIsDisplayed()
+        compose.onNodeWithText("Yes").performClick()
+        assertEquals(0, resetRequests)
+        compose.onNodeWithText("Yes, delete everything").performClick()
+        compose.onNodeWithText("Android could not reset SmartLedger", substring = true).assertIsDisplayed()
+        assertEquals(1, resetRequests)
     }
 
     @Test
@@ -70,6 +98,8 @@ class LedgerUiTest {
         awaitText("Overview")
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Simple Dark").assertIsSelected()
+        compose.onNodeWithText("Simple themes").assertExists()
+        compose.onNodeWithText("Creative themes").assertExists()
         for (name in listOf("Simple Light", "Simple Midnight", "Firefox", "Ocean", "Space", "Furry")) {
             compose.onNodeWithText(name).performScrollTo().performClick()
             compose.waitUntil(5000) {
@@ -94,7 +124,7 @@ class LedgerUiTest {
         compose.setContent { LedgerApp(model) }
         awaitText("Overview")
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("System").assertIsSelected()
+        compose.onNodeWithText("System (default)").assertIsSelected()
         compose.onNodeWithText("Ocean").performClick()
         compose.waitUntil(5000) {
             compose.onAllNodes(hasText("Ocean") and isSelected()).fetchSemanticsNodes().isNotEmpty()

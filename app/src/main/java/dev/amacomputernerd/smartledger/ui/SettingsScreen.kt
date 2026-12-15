@@ -22,39 +22,20 @@ import androidx.compose.ui.unit.dp
 
 internal fun LazyListScope.settingsItems(settings: LedgerSettings, model: LedgerViewModel) {
     item { Heading("Appearance") }
-    item {
-        val systemDark = isSystemInDarkTheme()
-        val shape = MaterialTheme.shapes.medium
-        FlowRow(
-            Modifier.fillMaxWidth().selectableGroup(),
-            maxItemsInEachRow = 2,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ThemePreset.entries.forEach { preset ->
-                val palette = preset.colors(systemDark)
-                val selected = settings.theme == preset
-                Column(
-                    Modifier.weight(1f).clip(shape)
-                        .background(palette.background)
-                        .border(if (selected) 2.dp else 1.dp,
-                            if (selected) palette.primary else MaterialTheme.colorScheme.outlineVariant, shape)
-                        .selectable(selected, role = Role.RadioButton) {
-                            model.updateSettings { copy(theme = preset) }
-                        }.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(22.dp).background(palette.primary, CircleShape))
-                        Spacer(Modifier.width(6.dp))
-                        Box(Modifier.size(22.dp).background(palette.primaryContainer, CircleShape))
-                        Spacer(Modifier.weight(1f))
-                        if (selected) Icon(Icons.Default.Check, null, Modifier.size(20.dp), tint = palette.primary)
-                    }
-                    Text(preset.label, color = palette.onBackground, style = MaterialTheme.typography.labelLarge)
-                }
+    ThemePreset.entries.groupBy { it.creative }.forEach { (creative, presets) ->
+        item {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(if (creative) "Creative themes" else "Simple themes",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider(Modifier.weight(1f))
             }
         }
+        item { ThemeGrid(presets, settings.theme) { preset -> model.updateSettings { copy(theme = preset) } } }
     }
     item { Heading("Default sorting") }
     item {
@@ -74,6 +55,87 @@ internal fun LazyListScope.settingsItems(settings: LedgerSettings, model: Ledger
             leadingContent = { Text("AUD", color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.labelLarge) },
             headlineContent = { Text("Australian dollar (AUD)") }
+        )
+    }
+    item { DangerZone(model) }
+}
+
+@Composable
+private fun ThemeGrid(presets: List<ThemePreset>, current: ThemePreset, select: (ThemePreset) -> Unit) {
+    val systemDark = isSystemInDarkTheme()
+    val shape = MaterialTheme.shapes.medium
+    FlowRow(
+        Modifier.fillMaxWidth().selectableGroup(),
+        maxItemsInEachRow = 2,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        presets.forEach { preset ->
+            val palette = preset.colors(systemDark)
+            val selected = current == preset
+            Column(
+                Modifier.weight(1f).clip(shape)
+                    .background(palette.background)
+                    .border(if (selected) 2.dp else 1.dp,
+                        if (selected) palette.primary else MaterialTheme.colorScheme.outlineVariant, shape)
+                    .selectable(selected, role = Role.RadioButton) { select(preset) }.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(22.dp).background(palette.primary, CircleShape))
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.size(22.dp).background(palette.primaryContainer, CircleShape))
+                    Spacer(Modifier.weight(1f))
+                    if (selected) Icon(Icons.Default.Check, null, Modifier.size(20.dp), tint = palette.primary)
+                }
+                Text(preset.label, color = palette.onBackground, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+private enum class ResetStep { FIRST, FINAL }
+
+@Composable
+private fun DangerZone(model: LedgerViewModel) {
+    var step by remember { mutableStateOf<ResetStep?>(null) }
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Danger Zone", Modifier.padding(top = 8.dp), color = colors.error,
+            style = MaterialTheme.typography.titleMedium)
+        Surface(shape = MaterialTheme.shapes.large, color = colors.errorContainer) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Permanently delete all people, transactions, payment history and settings on this device. " +
+                    "SmartLedger will close. Reopen it to start fresh.", style = MaterialTheme.typography.bodyMedium)
+                Button(
+                    onClick = { step = ResetStep.FIRST },
+                    enabled = !model.saving,
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.error)
+                ) { Text("Reset all app data") }
+            }
+        }
+    }
+    val current = step ?: return
+    val final = current == ResetStep.FINAL
+    key(current) {
+        AlertDialog(
+            onDismissRequest = { step = null },
+            title = { Text(if (final) "Are you REALLY sure? You can't get this back!"
+                else "Are you sure you want to reset all app data?") },
+            dismissButton = { TextButton({ step = null }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(
+                    enabled = !model.saving,
+                    onClick = {
+                        if (final) {
+                            step = null
+                            model.resetAppData()
+                        } else {
+                            step = ResetStep.FINAL
+                        }
+                    }
+                ) { Text(if (final) "Yes, delete everything" else "Yes", color = colors.error) }
+            }
         )
     }
 }

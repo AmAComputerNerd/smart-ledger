@@ -95,20 +95,24 @@ private fun ColorScheme.tinted(primary: Color, highlight: Color = primary): Colo
     )
 }
 
-internal enum class ThemePreset(val label: String, private val palette: ColorScheme? = null) {
-    SYSTEM("System"),
+internal enum class ThemePreset(
+    val label: String,
+    private val palette: ColorScheme? = null,
+    val creative: Boolean = false
+) {
+    SYSTEM("System (default)"),
     SIMPLE_LIGHT("Simple Light", day),
     SIMPLE_DARK("Simple Dark", night),
     SIMPLE_MIDNIGHT("Simple Midnight", midnight),
-    FIREFOX("Firefox", day.tinted(Color(0xFFC44800), Color(0xFFFF7900))),
-    OCEAN("Ocean", night.tinted(Color(0xFF79CAFF), Color(0xFF42A5FF))),
-    SPACE("Space", midnight.tinted(Color(0xFFCA9AFF), Color(0xFFAC67FF))),
+    FIREFOX("Firefox", day.tinted(Color(0xFFC44800), Color(0xFFFF7900)), creative = true),
+    OCEAN("Ocean", night.tinted(Color(0xFF79CAFF), Color(0xFF42A5FF)), creative = true),
+    SPACE("Space", midnight.tinted(Color(0xFFCA9AFF), Color(0xFFAC67FF)), creative = true),
     FURRY("Furry", night.copy(
         background = Color(0xFF210F2C), surface = Color(0xFF351B40),
         surfaceContainer = Color(0xFF422350), surfaceContainerHigh = Color(0xFF4A2755),
         onSurfaceVariant = Color(0xFFE4C9E9), outlineVariant = Color(0xFF68446E),
         onPrimary = Color(0xFF420B38)
-    ).tinted(Color(0xFFFF91CD), Color(0xFF60F1E2)));
+    ).tinted(Color(0xFFFF91CD), Color(0xFF60F1E2)), creative = true);
 
     fun colors(systemDark: Boolean): ColorScheme = palette ?: if (systemDark) night else day
 }

@@ -22,7 +22,8 @@ import java.io.IOException
 
 class LedgerViewModel(
     private val database: LedgerDatabase,
-    private val store: DataStore<Preferences>
+    private val store: DataStore<Preferences>,
+    private val clearAppData: () -> Boolean
 ) : ViewModel() {
     private val dao = database.ledger()
     val balances = dao.balances()
@@ -62,6 +63,15 @@ class LedgerViewModel(
         private set
 
     fun dismissError() { error = null }
+
+    fun resetAppData() {
+        if (saving) return
+        try {
+            if (!clearAppData()) error = "Android could not reset SmartLedger. Try again from Android app settings."
+        } catch (failure: SecurityException) {
+            error = "Android blocked the reset: ${failure.message}"
+        }
+    }
 
     fun openEditor(entry: ExpenseDetails? = null, personId: Long? = null) {
         original = entry

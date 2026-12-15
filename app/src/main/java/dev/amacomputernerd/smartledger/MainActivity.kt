@@ -1,5 +1,6 @@
 package dev.amacomputernerd.smartledger
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -18,7 +19,12 @@ private val Context.settingsStore by preferencesDataStore("settings")
 class MainActivity : ComponentActivity() {
     private val ledger by viewModels<LedgerViewModel> {
         viewModelFactory {
-            initializer { LedgerViewModel(LedgerDatabase.open(applicationContext), applicationContext.settingsStore) }
+            initializer {
+                val context = applicationContext
+                LedgerViewModel(LedgerDatabase.open(context), context.settingsStore) {
+                    context.getSystemService(ActivityManager::class.java)?.clearApplicationUserData() == true
+                }
+            }
         }
     }
 
